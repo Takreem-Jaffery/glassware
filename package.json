@@ -9,9 +9,14 @@
     "test": "npm run test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "dev": "vite examples",
-    "test:oracle": "node packages/core/e2e/oracle.mjs"
+    "test:oracle": "node packages/core/e2e/oracle.mjs",
+    "test:playground": "node examples/e2e/playground.mjs",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "npm run build && changeset publish"
   },
   "devDependencies": {
+    "@changesets/cli": "^2.31.1",
     "playwright": "^1.65.1",
     "vite": "^5.4.21"
   }
