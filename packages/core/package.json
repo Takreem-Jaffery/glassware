@@ -55,8 +55,7 @@
     "url": "https://github.com/Takreem-Jaffery/glassware/issues"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

@@ -1,0 +1,57 @@
+name: Release
+
+# Runs on every push to main.
+#  - If there are pending changesets (.changeset/*.md), it opens or updates a
+#    "Version Packages" pull request that bumps versions and writes changelogs.
+#  - When that pull request is merged (or when a version in package.json has
+#    not been published yet), it publishes to npm, tags the release and
+#    creates a GitHub release.
+#
+# Publishing uses npm "trusted publishing": GitHub proves to npm who it is
+# (OIDC), so there is no npm token stored anywhere. It is set up once on
+# npmjs.com, on the package's settings page, and needs the package to exist
+# already, so the very first version (0.1.0) is published by hand.
+
+on:
+  push:
+    branches: [main]
+
+# One release at a time; never cancel one that is half way through publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write        # push the version commit and tags
+  pull-requests: write   # open the "Version Packages" pull request
+  id-token: write        # lets npm verify this workflow (trusted publishing) and sign provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24   # ships npm 11.5.1 or newer, which trusted publishing needs
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Create version pull request or publish
+        uses: changesets/action@v1
+        with:
+          version: npm run version-packages
+          publish: npm run release
+          title: "chore: version packages"
+          commit: "chore: version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
