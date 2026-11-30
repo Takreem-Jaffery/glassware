@@ -32,6 +32,7 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "prepack": "node scripts/copy-readme.mjs",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
