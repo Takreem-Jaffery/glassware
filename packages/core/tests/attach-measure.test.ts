@@ -122,8 +122,8 @@ describe('attach: handle.measurement', () => {
 });
 
 describe('attach: text color does not flicker near the threshold', () => {
-    // 0.5 luminance is about channel 188. 186 is just under (about 0.49),
-    // 190 just over (about 0.51): inside the margin either side.
+    // 0.19 luminance is about channel 120. The sticky band (0.16 to 0.22) runs
+    // from about channel 112 to 130, so the wobble below stays inside it.
     it('keeps the current color while the backdrop hovers around the threshold', async () => {
         const button = makeButton();
         let value = 255;
@@ -131,7 +131,7 @@ describe('attach: text color does not flicker near the threshold', () => {
         await handle.ready;
         expect(textColor(button)).toBe(TEXT_COLORS.dark);
 
-        for (const wobble of [190, 186, 189, 185, 188]) {
+        for (const wobble of [128, 116, 126, 114, 120]) {
             value = wobble;
             await handle.refresh();
             expect(textColor(button)).toBe(TEXT_COLORS.dark);
@@ -143,17 +143,18 @@ describe('attach: text color does not flicker near the threshold', () => {
         let value = 255;
         const handle = attach(button, {}, { sampleBackground: () => gray(value) });
         await handle.ready;
-        value = 120;
+        value = 60;
         await handle.refresh();
         expect(textColor(button)).toBe(TEXT_COLORS.light);
     });
 
     it('decides from scratch after a declared mode, with no stickiness', async () => {
         const button = makeButton();
-        const handle = attach(button, { contrastMode: 'dark' }, { sampleBackground: () => gray(186) });
+        const handle = attach(button, { contrastMode: 'dark' }, { sampleBackground: () => gray(121) });
         await handle.ready;
         expect(textColor(button)).toBe(TEXT_COLORS.light);
         await handle.update({ contrastMode: 'auto' });
-        expect(textColor(button)).toBe(TEXT_COLORS.light); // 0.49 is below 0.5, no previous mode
+        // 121 is about 0.191, just over 0.19. A sticky mode would keep light text.
+        expect(textColor(button)).toBe(TEXT_COLORS.dark);
     });
 });

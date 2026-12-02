@@ -6,6 +6,8 @@ import {
     parseColor,
     textModeForTone,
     TEXT_COLORS,
+    DEFAULT_THRESHOLD,
+    HYSTERESIS_MARGIN,
 } from '../src/visual';
 
 describe('relativeLuminance', () => {
@@ -38,9 +40,27 @@ describe('pickTextMode', () => {
         expect(pickTextMode(lum)).toBe('light');
     });
 
+    it('uses the equal-contrast threshold of 0.19 by default', () => {
+        expect(DEFAULT_THRESHOLD).toBe(0.19);
+        expect(pickTextMode(0.18)).toBe('light');
+        expect(pickTextMode(0.2)).toBe('dark');
+        // mid-tones that used to get light text now get the more readable dark text
+        expect(pickTextMode(0.33)).toBe('dark');
+    });
+
+    it('chooses the text color with the higher contrast ratio at the threshold', () => {
+        const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        const light = relativeLuminance(0xf5, 0xf5, 0xf5);
+        const dark = relativeLuminance(0x1a, 0x1a, 0x1a);
+        for (const lum of [0.05, 0.12, 0.18, 0.2, 0.3, 0.6, 0.95]) {
+            const best = ratio(lum, dark) > ratio(lum, light) ? 'dark' : 'light';
+            expect(pickTextMode(lum)).toBe(best);
+        }
+    });
+
     it('respects a custom threshold', () => {
-        // luminance of 0.4 would normally pick 'dark' at threshold 0.5,
-        // but should pick 'light' if we lower the threshold to 0.3
+        // luminance of 0.4 picks 'light' at threshold 0.5,
+        // but 'dark' if the threshold is lowered to 0.3
         expect(pickTextMode(0.4, 0.5)).toBe('light');
         expect(pickTextMode(0.4, 0.3)).toBe('dark');
     });
@@ -48,41 +68,51 @@ describe('pickTextMode', () => {
 
 describe('pickTextModeSticky', () => {
     it('is exactly pickTextMode when there is no previous mode', () => {
-        for (const lum of [0, 0.2, 0.49, 0.5, 0.51, 0.9, 1]) {
+        for (const lum of [0, 0.1, 0.18, 0.19, 0.2, 0.5, 0.9, 1]) {
             expect(pickTextModeSticky(lum, undefined)).toBe(pickTextMode(lum));
         }
         expect(pickTextModeSticky(0.4, undefined, 0.3)).toBe('dark');
     });
 
     it('keeps dark text just below the threshold', () => {
-        expect(pickTextModeSticky(0.48, 'dark')).toBe('dark');
-        expect(pickTextModeSticky(0.461, 'dark')).toBe('dark');
+        expect(pickTextModeSticky(0.18, 'dark')).toBe('dark');
+        expect(pickTextModeSticky(0.161, 'dark')).toBe('dark');
     });
 
     it('switches from dark text once luminance drops past the margin', () => {
-        expect(pickTextModeSticky(0.45, 'dark')).toBe('light');
-        expect(pickTextModeSticky(0.1, 'dark')).toBe('light');
+        expect(pickTextModeSticky(0.15, 'dark')).toBe('light');
+        expect(pickTextModeSticky(0.05, 'dark')).toBe('light');
     });
 
     it('keeps light text just above the threshold', () => {
-        expect(pickTextModeSticky(0.52, 'light')).toBe('light');
-        expect(pickTextModeSticky(0.539, 'light')).toBe('light');
+        expect(pickTextModeSticky(0.2, 'light')).toBe('light');
+        expect(pickTextModeSticky(0.219, 'light')).toBe('light');
     });
 
     it('switches from light text once luminance rises past the margin', () => {
-        expect(pickTextModeSticky(0.55, 'light')).toBe('dark');
+        expect(pickTextModeSticky(0.23, 'light')).toBe('dark');
         expect(pickTextModeSticky(0.9, 'light')).toBe('dark');
     });
 
     it('does not flicker when luminance wobbles around the threshold', () => {
         let mode: 'light' | 'dark' | undefined;
         const seen: string[] = [];
-        for (const lum of [0.52, 0.49, 0.51, 0.48, 0.5, 0.47]) {
+        for (const lum of [0.21, 0.18, 0.2, 0.17, 0.19, 0.165]) {
             mode = pickTextModeSticky(lum, mode);
             seen.push(mode);
         }
-        // starts dark (0.52 > 0.5) and never leaves it
+        // starts dark (0.21 > 0.19) and never leaves it
         expect(new Set(seen)).toEqual(new Set(['dark']));
+    });
+
+    it('keeps at least 3:1 contrast at the edges of the sticky band', () => {
+        const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        const light = relativeLuminance(0xf5, 0xf5, 0xf5);
+        const dark = relativeLuminance(0x1a, 0x1a, 0x1a);
+        const low = DEFAULT_THRESHOLD - HYSTERESIS_MARGIN;
+        const high = DEFAULT_THRESHOLD + HYSTERESIS_MARGIN;
+        expect(ratio(low, dark)).toBeGreaterThanOrEqual(3);   // dark text held at the bottom of the band
+        expect(ratio(high, light)).toBeGreaterThanOrEqual(3); // light text held at the top of the band
     });
 
     it('respects a custom threshold and margin', () => {

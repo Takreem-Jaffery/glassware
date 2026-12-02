@@ -247,9 +247,13 @@ function setBackground(value: string): void {
 
 // The page text (headline, labels) is not a glass button, so it needs to pick
 // its own color for an uploaded image: dark text on a light picture, and so on.
+// 0.19 is the same cutoff Glassware uses for buttons: the luminance where light
+// and dark text are equally readable.
+const PAGE_TEXT_THRESHOLD = 0.19;
+
 async function tuneHeroText(): Promise<void> {
   const measure = await measureBackground($('hero'));
-  stage.dataset.tone = measure && measure.luminance > 0.5 ? 'light' : 'dark';
+  stage.dataset.tone = measure && measure.luminance > PAGE_TEXT_THRESHOLD ? 'light' : 'dark';
 }
 
 function useImageFile(file: File | undefined): void {

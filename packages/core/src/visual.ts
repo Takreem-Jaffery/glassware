@@ -37,8 +37,20 @@ export function textModeForTone(tone: BackgroundTone): TextMode {
 }
 
 // Given the background's relative luminance, return the text mode that will
-// be legible against it (SPEC §4: luminance > 0.5 -> dark text).
-export function pickTextMode(luminance: number, threshold = 0.5): TextMode {
+// be legible against it (SPEC §4: luminance > 0.19 -> dark text).
+//
+// 0.19 is where light (#f5f5f5) and dark (#1a1a1a) text have the same WCAG
+// contrast ratio (about 4:1), so on either side of it the chosen text is the
+// more readable one. A cutoff of 0.5 would give mid-tones such as cyan or green
+// light text at under 3:1 when dark text would reach 6:1 or more.
+export const DEFAULT_THRESHOLD = 0.19;
+
+// How far past the threshold the background must move before the text switches
+// back. At 0.03 the sticky band is 0.16 to 0.22, and the color being held still
+// has at least 3:1 contrast at the edge of it (the large-text minimum).
+export const HYSTERESIS_MARGIN = 0.03;
+
+export function pickTextMode(luminance: number, threshold = DEFAULT_THRESHOLD): TextMode {
     return luminance > threshold ? 'dark' : 'light';
 }
 
@@ -51,8 +63,8 @@ export function pickTextMode(luminance: number, threshold = 0.5): TextMode {
 export function pickTextModeSticky(
     luminance: number,
     previous: TextMode | undefined,
-    threshold = 0.5,
-    margin = 0.04
+    threshold = DEFAULT_THRESHOLD,
+    margin = HYSTERESIS_MARGIN
 ): TextMode {
     if (previous === 'dark') return luminance > threshold - margin ? 'dark' : 'light';
     if (previous === 'light') return luminance > threshold + margin ? 'dark' : 'light';

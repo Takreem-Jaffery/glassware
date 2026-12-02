@@ -17,7 +17,7 @@ text switches between light and dark by itself, even as the button moves or the 
 - **Works with images, gradients, layered and translucent backgrounds,** and with canvas, video or WebGL through a one-function hook.
 - **Small and dependency-free.** Around 9 KB gzipped, TypeScript types included, respects `prefers-reduced-motion`.
 
-![Glass buttons over animated blobs, with light text on the pink blob](https://raw.githubusercontent.com/Takreem-Jaffery/glassware/main/docs/images/playground-blobs.jpg)
+![A glass button over a bright cyan blob, with dark text chosen automatically](https://raw.githubusercontent.com/Takreem-Jaffery/glassware/main/docs/images/playground-blobs.jpg)
 
 ## Install
 
@@ -71,9 +71,10 @@ default applies.
 ## Text color
 
 By default (`contrastMode: 'auto'`) Glassware measures the part of the background directly under the
-button: dark text on light backgrounds, light text on dark ones. It re-measures when you call
-`refresh()`, and the color change fades rather than snaps. Near the switching point the text holds its
-current color until the background clearly changes, so it doesn't flicker on a soft gradient.
+button and picks whichever text color, dark or light, has the higher contrast against it. That means
+dark text on light and on mid-tone backgrounds, and light text only on genuinely dark ones. It re-measures
+when you call `refresh()`, and the color change fades rather than snaps. Near the switching point the text
+holds its current color until the background clearly changes, so it doesn't flicker on a soft gradient.
 
 When the background moves under a button, call `refresh()`:
 
