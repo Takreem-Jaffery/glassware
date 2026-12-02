@@ -154,6 +154,9 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
         await dragTo(page, x, y);
         const r = await compareToPixels(page, `blobs at ${x},${y}`);
         seen[toMode(r.textColor)]++;
+        // the text follows the 0.19 equal-contrast cutoff (anything within 0.03 of it may go either way)
+        const wrong = (r.brightness > 0.22 && toMode(r.textColor) !== 'dark') || (r.brightness < 0.16 && toMode(r.textColor) !== 'light');
+        check(`blobs at ${x},${y}: text color matches brightness ${r.brightness}`, !wrong, r.text);
     }
     check('dragging over the blobs uses both light and dark text', seen.light > 0 && seen.dark > 0, JSON.stringify(seen));
     await page.screenshot({ path: path.join(shots, 'glassware-blobs-drag.png') });

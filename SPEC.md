@@ -73,7 +73,7 @@ Goal: text on a glass button must stay legible regardless of what's behind it.
   background area directly behind the element (via canvas `getImageData`
   on a rendered snapshot, or a developer-supplied `data-glass-bg` color
   if sampling isn't available), compute relative luminance using the
-  WCAG formula, and pick black or white text based on a 0.5 threshold.
+  WCAG formula, and pick dark or light text based on a 0.19 threshold.
 - **Fallback (CSS-only, no JS):** developer manually sets
   `data-glass-mode="light"` or `"dark"` to declare what's behind the button.
   This guarantees the library works with zero JavaScript, just degrades
@@ -90,10 +90,15 @@ Because part of the differentiator is that it *works on any background*,
 light or dark — that's the harder, more interesting problem, and it's
 this behavior that's easiest to demo well.
 
-**Threshold:** WCAG relative luminance > 0.5 → use dark text (`#1a1a1a`).
-Otherwise → use light text (`#f5f5f5`). This is a simplified version of
-WCAG contrast ratio checking, not full AA/AAA compliance — documented as
-a known limitation for v1, upgradeable later.
+**Threshold:** WCAG relative luminance > 0.19 → use dark text (`#1a1a1a`).
+Otherwise → use light text (`#f5f5f5`). 0.19 is where those two text colors
+have the same WCAG contrast ratio (about 4:1), so on either side of it the
+chosen color is the more readable one. (An earlier draft used 0.5, which gave
+mid-tone backgrounds such as cyan or green light text at under 3:1 when dark
+text reached 6:1 or more.) This chooses the better of the two text colors; it
+does not guarantee full AA/AAA compliance, since some backgrounds, around the
+threshold, reach only about 4:1 with either color. Documented as a known
+limitation for v1.
 
 **Measuring what is behind the element.** The measurement is of the
 **region directly under the element's current rectangle**, not of the
@@ -121,7 +126,7 @@ offer the same hook in idiomatic form.
 **No flicker.** Re-measuring happens whenever the background or the element
 moves (`refresh()`). To stop the text color flipping back and forth on a
 soft gradient, once a text color has been chosen from a measurement it only
-changes after luminance passes the threshold by a margin of **0.04**
+changes after luminance passes the threshold by a margin of **0.03**
 (hysteresis). The first decision, and any decision after a declared mode,
 uses the plain threshold. Changing the text color should be a short fade
 (the web stylesheet uses 0.2s), not a snap.
