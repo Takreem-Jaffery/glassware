@@ -292,9 +292,9 @@ describe('resolveContrastMode', () => {
     });
 
     it('respects a custom threshold', async () => {
-        // mid-gray: luminance ~0.21, so light text at 0.5 but dark at 0.1
+        // mid-gray: luminance ~0.22, so dark text by default but light at 0.25
         const { button } = buttonInside('background-color: rgb(128, 128, 128)');
-        expect(await resolveContrastMode(button)).toBe('light');
-        expect(await resolveContrastMode(button, { threshold: 0.1 })).toBe('dark');
+        expect(await resolveContrastMode(button)).toBe('dark');
+        expect(await resolveContrastMode(button, { threshold: 0.25 })).toBe('light');
     });
 });

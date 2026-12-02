@@ -253,9 +253,9 @@ describe('resolveContrast', () => {
 
     it('is sticky around the threshold when given the previous mode', async () => {
         const { button } = build('', null, null);
-        // luminance just below 0.5: channel 187 is about 0.497
-        const nearHalf: BackgroundSampler = () => ({ r: 187, g: 187, b: 187, a: 1 });
-        const deps = { sampleBackground: nearHalf };
+        // luminance just below 0.19: channel 119 is about 0.185
+        const nearThreshold: BackgroundSampler = () => ({ r: 119, g: 119, b: 119, a: 1 });
+        const deps = { sampleBackground: nearThreshold };
 
         expect((await resolveContrast(button, { deps })).mode).toBe('light');
         expect((await resolveContrast(button, { previous: 'dark', deps })).mode).toBe('dark');
@@ -265,8 +265,8 @@ describe('resolveContrast', () => {
     it('passes the threshold through', async () => {
         const { button } = build('', null, null);
         const gray: BackgroundSampler = () => ({ r: 128, g: 128, b: 128, a: 1 }); // about 0.22
-        expect((await resolveContrast(button, { deps: { sampleBackground: gray } })).mode).toBe('light');
-        expect((await resolveContrast(button, { threshold: 0.18, deps: { sampleBackground: gray } })).mode).toBe('dark');
+        expect((await resolveContrast(button, { deps: { sampleBackground: gray } })).mode).toBe('dark');
+        expect((await resolveContrast(button, { threshold: 0.25, deps: { sampleBackground: gray } })).mode).toBe('light');
     });
 });
 

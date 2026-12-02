@@ -323,7 +323,7 @@ export async function measureBackground(
 export interface ResolveOptions {
     // From the config schema (SPEC §7). 'light'/'dark' declare the background.
     contrastMode?: 'auto' | BackgroundTone;
-    // Luminance cutoff for pickTextMode (default 0.5)
+    // Luminance cutoff for pickTextMode (default 0.19, see DEFAULT_THRESHOLD)
     threshold?: number;
     // The text mode currently showing. When given, the text only switches
     // after luminance passes the threshold by a small margin (no flicker).
