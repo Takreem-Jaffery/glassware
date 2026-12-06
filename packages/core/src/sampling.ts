@@ -2,6 +2,7 @@ import { findEffectiveBackground, compositeOver } from './background';
 import { getImageStore, toImagePixels, type ImagePixels, type PixelReader } from './images';
 import { measureRegion, readBackgroundStack, rectToBox } from './layers';
 import {
+    contrastLuminance,
     parseColor,
     pickTextModeSticky,
     relativeLuminance,
@@ -210,7 +211,12 @@ function readTone(value: string | null | undefined): BackgroundTone | null {
 
 // What was found behind an element, and how.
 export interface BackgroundMeasure {
-    luminance: number; // 0 (black) to 1 (white)
+    luminance: number; // 0 (black) to 1 (white), averaged over the area
+    // The value compared with the threshold to choose the text color. It equals
+    // `luminance` over a uniform background. Over a mixed one (half dark, half
+    // bright) it leans toward the worst-case spot, so the text stays readable
+    // on both halves as far as that is possible.
+    contrastLuminance: number;
     color: RGBA; // the average color, fully opaque
     source:
         | 'custom' // your sampleBackground function
@@ -220,28 +226,39 @@ export interface BackgroundMeasure {
         | 'hint'; // the data-glass-bg attribute
 }
 
-function measureOf(color: RGBA, source: BackgroundMeasure['source'], luminance?: number): BackgroundMeasure {
+function measureOf(
+    color: RGBA,
+    source: BackgroundMeasure['source'],
+    luminance?: number,
+    contrast?: number
+): BackgroundMeasure {
     const flat = color.a < 1 ? compositeOver(color, WHITE) : color;
+    const value = luminance ?? relativeLuminance(flat.r, flat.g, flat.b);
     return {
-        luminance: luminance ?? relativeLuminance(flat.r, flat.g, flat.b),
+        luminance: value,
+        contrastLuminance: contrast ?? value,
         color: { r: flat.r, g: flat.g, b: flat.b, a: 1 },
         source,
     };
 }
 
-// Mean per-pixel luminance of RGBA data, transparent pixels over white.
-function pixelsLuminance(data: ArrayLike<number>): number {
+// Per-pixel luminance of RGBA data, transparent pixels over white: the mean,
+// and the value to compare with the threshold (see contrastLuminance).
+function pixelsLuminance(data: ArrayLike<number>): { mean: number; contrast: number } {
     let total = 0;
-    let count = 0;
+    const samples: number[] = [];
     for (let i = 0; i + 3 < data.length; i += 4) {
         const flat = compositeOver(
             { r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] / 255 },
             WHITE
         );
-        total += relativeLuminance(flat.r, flat.g, flat.b);
-        count++;
+        const sample = relativeLuminance(flat.r, flat.g, flat.b);
+        total += sample;
+        samples.push(sample);
     }
-    return count > 0 ? total / count : 0;
+    return samples.length > 0
+        ? { mean: total / samples.length, contrast: contrastLuminance(samples) }
+        : { mean: 0, contrast: 0 };
 }
 
 function isEmptyRect(rect: DOMRect): boolean {
@@ -255,7 +272,9 @@ async function measureCustom(el: Element, sampler: BackgroundSampler): Promise<B
         if ('data' in result) {
             const pixels = toImagePixels(result);
             const color = pixels ? averagePixels(pixels.data) : null;
-            return pixels && color ? measureOf(color, 'custom', pixelsLuminance(pixels.data)) : null;
+            if (!pixels || !color) return null;
+            const { mean, contrast } = pixelsLuminance(pixels.data);
+            return measureOf(color, 'custom', mean, contrast);
         }
         return measureOf(result, 'custom');
     } catch {
@@ -286,7 +305,7 @@ async function measureRegionBehind(el: Element, deps: SamplingDeps): Promise<Bac
     if (!stack || isEmptyRect(rect)) return null;
 
     const result = measureRegion({ rect: rectToBox(rect), stack: stack.nodes, images });
-    return result ? measureOf(result.color, 'region', result.luminance) : null;
+    return result ? measureOf(result.color, 'region', result.luminance, result.contrastLuminance) : null;
 }
 
 // Measure what is behind an element, best source first:
@@ -361,7 +380,7 @@ export async function resolveContrast(
     if (!measurement) return { mode: DEFAULT_TEXT_MODE, measurement: null };
 
     return {
-        mode: pickTextModeSticky(measurement.luminance, previous, threshold),
+        mode: pickTextModeSticky(measurement.contrastLuminance, previous, threshold),
         measurement,
     };
 }

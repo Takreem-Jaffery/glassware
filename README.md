@@ -138,7 +138,7 @@ const glass = attach(button, { type: 'frosted' });
 glass.ready;                 // Promise: the text color has been decided
 glass.update({ blur: 18 });  // change settings (keys you leave out keep their value)
 glass.refresh();             // measure the background again
-glass.measurement;           // { luminance, color, source } from the latest measurement
+glass.measurement;           // { luminance, contrastLuminance, color, source } from the latest measurement
 glass.config;                // the validated config currently applied
 glass.detach();              // remove everything attach() added
 ```
@@ -146,6 +146,11 @@ glass.detach();              // remove everything attach() added
 Calling `attach()` again on an element that is already attached returns the same handle and only
 updates its settings. The `sampleBackground` option is read on the first call, so to change it,
 `detach()` first.
+
+`measurement.luminance` is the average brightness under the button. Over a background that is half dark and
+half bright, the text color is chosen from `measurement.contrastLuminance` instead, which leans toward the
+worst-case spot, so the text stays readable on as much of the button as possible. Over a uniform background
+the two are equal.
 
 `measurement.source` says where the number came from: `'custom'` (your sampler), `'region'` (the CSS
 background under the button), `'color'`, `'image'` (a whole-image estimate) or `'hint'`.

@@ -445,6 +445,8 @@ function showStatus(): void {
     statusText.textContent = `Text: ${mode}, ${why}`;
     return;
   }
+  // Over a mixed background the text is chosen from a worst-case value, not the average.
+  statusText.dataset.contrast = measure.contrastLuminance.toFixed(3);
   const { r, g, b } = measure.color;
   swatch.hidden = false;
   swatch.style.background = `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;

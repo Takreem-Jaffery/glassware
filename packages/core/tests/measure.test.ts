@@ -270,6 +270,27 @@ describe('resolveContrast', () => {
     });
 });
 
+describe('mixed backgrounds', () => {
+    it('reports the average and the value used to choose the text', async () => {
+        const { button } = build('', null, null);
+        const m = await measureBackground(button, { deps: { sampleBackground: async () => ({ width: 2, height: 1, data: [0, 0, 0, 255, 255, 255, 255, 255] }) } });
+        expect(m?.luminance).toBeCloseTo(0.5, 5);
+        expect(m?.contrastLuminance).toBeCloseTo(0.179, 2);
+    });
+
+    it('uses light text over black next to white, where the average would pick dark', async () => {
+        const { button } = build('', null, null);
+        const deps = { sampleBackground: async () => ({ width: 2, height: 1, data: [0, 0, 0, 255, 255, 255, 255, 255] }) };
+        expect((await resolveContrast(button, { deps })).mode).toBe('light');
+    });
+
+    it('keeps contrastLuminance equal to luminance for a single color', async () => {
+        const { button } = build('', null, null);
+        const m = await measureBackground(button, { deps: { sampleBackground: () => ({ r: 200, g: 100, b: 50, a: 1 }) } });
+        expect(m?.contrastLuminance).toBe(m?.luminance);
+    });
+});
+
 describe('resolveContrastMode (unchanged wrapper)', () => {
     it('still returns just the mode', async () => {
         const { button } = build('background: rgb(0, 0, 0)', null, null);
