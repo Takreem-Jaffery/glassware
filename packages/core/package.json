@@ -1,6 +1,6 @@
 {
   "name": "@glassware/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Frosted and watery glass buttons for the web, with text color chosen automatically from what sits behind them",
   "type": "module",
   "main": "./dist/index.cjs",
