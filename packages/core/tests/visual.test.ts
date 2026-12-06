@@ -8,6 +8,7 @@ import {
     TEXT_COLORS,
     DEFAULT_THRESHOLD,
     HYSTERESIS_MARGIN,
+    contrastLuminance,
 } from '../src/visual';
 
 describe('relativeLuminance', () => {
@@ -120,6 +121,54 @@ describe('pickTextModeSticky', () => {
         expect(pickTextModeSticky(0.24, 'dark', 0.3, 0.05)).toBe('light');
         expect(pickTextModeSticky(0.34, 'light', 0.3, 0.05)).toBe('light');
         expect(pickTextModeSticky(0.36, 'light', 0.3, 0.05)).toBe('dark');
+    });
+});
+
+describe('contrastLuminance', () => {
+    it('is zero for no samples', () => {
+        expect(contrastLuminance([])).toBe(0);
+    });
+
+    it('equals the luminance when every sample is the same', () => {
+        expect(contrastLuminance([0.3, 0.3, 0.3, 0.3])).toBeCloseTo(0.3, 10);
+        expect(contrastLuminance([0.8])).toBeCloseTo(0.8, 10);
+    });
+
+    it('lets one stray sample change nothing', () => {
+        const mostlyDark = [...new Array(99).fill(0.02), 1];
+        expect(contrastLuminance(mostlyDark)).toBeCloseTo(0.02, 6);
+        const mostlyBright = [...new Array(99).fill(0.9), 0];
+        expect(contrastLuminance(mostlyBright)).toBeCloseTo(0.9, 6);
+    });
+
+    it('chooses light text over half navy and half cyan, where the mean chooses dark', () => {
+        const navy = 0.01;
+        const cyan = 0.46;
+        const samples = [...new Array(50).fill(navy), ...new Array(50).fill(cyan)];
+        const mean = (navy + cyan) / 2;
+        expect(pickTextMode(mean)).toBe('dark'); // 0.235: unreadable over the navy half
+        expect(pickTextMode(contrastLuminance(samples))).toBe('light');
+    });
+
+    it('picks the text color whose worst-case contrast is higher', () => {
+        const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        const light = relativeLuminance(0xf5, 0xf5, 0xf5);
+        const dark = relativeLuminance(0x1a, 0x1a, 0x1a);
+        const levels = [0.0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.45, 0.7, 1];
+        for (const low of levels) {
+            for (const high of levels) {
+                if (high < low) continue;
+                const samples = [...new Array(50).fill(low), ...new Array(50).fill(high)];
+                const worstDark = ratio(low, dark);
+                const worstLight = ratio(high, light);
+                if (Math.abs(worstDark - worstLight) < 0.05) continue; // a tie either way
+                // Black next to white: neither color is readable (about 1.1:1), and the
+                // text colors are not pure black and white, so the formula's edge differs.
+                if (Math.max(worstDark, worstLight) < 1.5) continue;
+                const best = worstDark > worstLight ? 'dark' : 'light';
+                expect(pickTextMode(contrastLuminance(samples))).toBe(best);
+            }
+        }
     });
 });
 

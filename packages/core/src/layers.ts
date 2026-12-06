@@ -19,7 +19,7 @@ import {
     type Length,
 } from './gradient';
 import type { ImagePixels } from './images';
-import { parseColor, relativeLuminance, type RGBA } from './visual';
+import { contrastLuminance, parseColor, relativeLuminance, type RGBA } from './visual';
 
 export interface Box {
     x: number;
@@ -314,6 +314,7 @@ export interface RegionInput {
 export interface RegionResult {
     color: RGBA; // average color of the region, fully opaque
     luminance: number; // average relative luminance, 0 to 1
+    contrastLuminance: number; // what to compare with the threshold; see visual.ts
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -359,6 +360,7 @@ export function measureRegion(input: RegionInput): RegionResult | null {
     let green = 0;
     let blue = 0;
     let luminance = 0;
+    const samples: number[] = [];
 
     for (let row = 0; row < rows; row++) {
         for (let column = 0; column < columns; column++) {
@@ -375,7 +377,9 @@ export function measureRegion(input: RegionInput): RegionResult | null {
             red += color.r;
             green += color.g;
             blue += color.b;
-            luminance += relativeLuminance(color.r, color.g, color.b);
+            const sample = relativeLuminance(color.r, color.g, color.b);
+            luminance += sample;
+            samples.push(sample);
         }
     }
 
@@ -383,6 +387,7 @@ export function measureRegion(input: RegionInput): RegionResult | null {
     return {
         color: { r: red / count, g: green / count, b: blue / count, a: 1 },
         luminance: luminance / count,
+        contrastLuminance: contrastLuminance(samples),
     };
 }
 

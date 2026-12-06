@@ -50,6 +50,31 @@ export const DEFAULT_THRESHOLD = 0.19;
 // has at least 3:1 contrast at the edge of it (the large-text minimum).
 export const HYSTERESIS_MARGIN = 0.03;
 
+// The single luminance to compare with the threshold when the area behind an
+// element is not uniform.
+//
+// An average hides the problem: half navy and half cyan averages to a middling
+// luminance, which picks dark text that cannot be read over the navy half. What
+// matters is the worst readable spot. Dark text is limited by the darkest part
+// of the area, light text by the brightest part, and the better choice is the
+// one whose worst case is higher. With the 10th and 90th percentile
+// luminances `lo` and `hi` (so one stray pixel does not decide it), that
+// comparison is the same as comparing the threshold with
+// sqrt((lo + 0.05) * (hi + 0.05)) - 0.05, which is what this returns. For a
+// uniform area lo equals hi and the result is just the luminance.
+export const SPREAD_LOW_PERCENTILE = 0.1;
+export const SPREAD_HIGH_PERCENTILE = 0.9;
+
+export function contrastLuminance(luminances: ArrayLike<number>): number {
+    const count = luminances.length;
+    if (count === 0) return 0;
+    const sorted = Array.from(luminances).sort((a, b) => a - b);
+    const at = (fraction: number) => sorted[Math.round(fraction * (count - 1))];
+    const lo = at(SPREAD_LOW_PERCENTILE);
+    const hi = at(SPREAD_HIGH_PERCENTILE);
+    return Math.sqrt((lo + 0.05) * (hi + 0.05)) - 0.05;
+}
+
 export function pickTextMode(luminance: number, threshold = DEFAULT_THRESHOLD): TextMode {
     return luminance > threshold ? 'dark' : 'light';
 }

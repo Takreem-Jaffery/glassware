@@ -447,6 +447,27 @@ describe('measureRegion', () => {
         expect(result.luminance).toBeCloseTo(0.5, 2);
     });
 
+    it('leans toward the worst-case spot over a mixed region', () => {
+        const result = measureRegion({
+            rect: { x: 0, y: 0, w: 96, h: 48 },
+            stack: [nodeOf({ x: 0, y: 0, w: 48, h: 48 }, { color: { r: 0, g: 0, b: 0, a: 1 } })],
+            images: new Map(),
+        })!;
+        // Black next to white: the average (0.5) would choose dark text, which
+        // cannot be read over the black half. The worst-case value is below 0.19.
+        expect(result.contrastLuminance).toBeCloseTo(0.179, 2);
+        expect(result.contrastLuminance).toBeLessThan(result.luminance);
+    });
+
+    it('has a contrast luminance equal to the luminance over a uniform region', () => {
+        const result = measureRegion({
+            rect: { x: 10, y: 10, w: 40, h: 20 },
+            stack: [nodeOf(stage, { color: { r: 20, g: 40, b: 60, a: 1 } })],
+            images: new Map(),
+        })!;
+        expect(result.contrastLuminance).toBeCloseTo(result.luminance, 6);
+    });
+
     it('treats a color on a node with no layout as covering everything', () => {
         const result = measureRegion({
             rect: { x: 0, y: 0, w: 50, h: 50 },

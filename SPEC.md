@@ -123,6 +123,20 @@ under it, a single color, or nothing (to fall back to measuring the CSS).
 Web: the `sampleBackground` option (§7.1). Native implementations should
 offer the same hook in idiomatic form.
 
+**Mixed backgrounds.** When the region under the element is not uniform (half
+dark and half bright, say), an average would hide the problem: half navy and
+half cyan averages to a middling value, which picks dark text that cannot be
+read over the navy half. Instead the decision uses the 10th and 90th
+percentile luminances of the sampled grid, `lo` and `hi`, so a few stray
+pixels do not decide it. Dark text is limited by the darkest part of the
+area and light text by the brightest, and the better choice is the one with
+the higher worst case. That is the same as comparing the threshold with
+`sqrt((lo + 0.05) * (hi + 0.05)) - 0.05`, the **contrast luminance**. Over a
+uniform area `lo` equals `hi` and it equals the plain luminance, so nothing
+changes there. The average luminance is still reported alongside it. Over a
+region that is split, neither color may be readable on both sides; this
+picks the one that is readable on more of it.
+
 **No flicker.** Re-measuring happens whenever the background or the element
 moves (`refresh()`). To stop the text color flipping back and forth on a
 soft gradient, once a text color has been chosen from a measurement it only
@@ -238,7 +252,7 @@ glass.update(config)   // merge over current settings; undefined resets a key
 glass.refresh()        // re-measure the background (it changed behind the element)
 glass.detach()         // remove everything attach() added and restore the original state
 glass.config           // the validated config currently applied
-glass.measurement      // what the latest measurement found: { luminance, color, source }
+glass.measurement      // what the latest measurement found: { luminance, contrastLuminance, color, source }
                        // (null before the first one, and when the mode is declared)
 ```
 
@@ -257,6 +271,10 @@ glass.measurement      // what the latest measurement found: { luminance, color,
   readPixels: (url) => Promise<ImagePixels | ArrayLike<number> | null>,
 }
 ```
+
+`measurement.contrastLuminance` is the value compared with the threshold; it
+equals `measurement.luminance` over a uniform background and leans toward the
+worst-case spot over a mixed one.
 
 `measurement.source` says where the number came from: `custom` (your
 sampler), `region` (the CSS background under the element), `color` (a solid
