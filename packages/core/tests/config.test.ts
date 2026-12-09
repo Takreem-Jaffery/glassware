@@ -116,11 +116,35 @@ describe('resolveConfig: tint', () => {
     });
 });
 
+describe('resolveConfig: sound', () => {
+    it('keeps a preset name or a URL', () => {
+        expect(resolveConfig({ sound: 'glass' }).sound).toBe('glass');
+        expect(resolveConfig({ sound: '/sounds/tap.mp3' }).sound).toBe('/sounds/tap.mp3');
+    });
+
+    it('trims the value and ignores an empty or non-string one', () => {
+        expect(resolveConfig({ sound: '  pop ' }).sound).toBe('pop');
+        expect('sound' in resolveConfig({ sound: '   ' })).toBe(false);
+        expect('sound' in resolveConfig({ sound: 5 as unknown as string })).toBe(false);
+    });
+
+    it('keeps null, which means silent', () => {
+        expect(resolveConfig({ sound: null }).sound).toBeNull();
+    });
+
+    it('clamps soundVolume to 0 to 1 and ignores a non-number', () => {
+        expect(resolveConfig({ soundVolume: 0.3 }).soundVolume).toBe(0.3);
+        expect(resolveConfig({ soundVolume: 4 }).soundVolume).toBe(1);
+        expect(resolveConfig({ soundVolume: -1 }).soundVolume).toBe(0);
+        expect('soundVolume' in resolveConfig({ soundVolume: NaN })).toBe(false);
+        expect('soundVolume' in resolveConfig({ soundVolume: '0.5' as unknown as number })).toBe(false);
+    });
+});
+
 describe('resolveConfig: reserved keys and safety', () => {
-    it('passes the reserved sound and crack keys through', () => {
+    it('passes the reserved crack key through', () => {
         const crack = { enabled: true, clicksUntilCrack: 5, resetOnReload: false };
-        const result = resolveConfig({ sound: 'click', crack });
-        expect(result.sound).toBe('click');
+        const result = resolveConfig({ crack });
         expect(result.crack).toBe(crack);
     });
 

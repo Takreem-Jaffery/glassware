@@ -10,6 +10,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "dev": "vite examples",
     "test:oracle": "node packages/core/e2e/oracle.mjs",
+    "test:sound": "node packages/core/e2e/sound.mjs",
     "test:playground": "node examples/e2e/playground.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version",

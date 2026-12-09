@@ -14,9 +14,13 @@ export interface GlassConfig {
     distortionScale?: number; // 10-50, watery only (default 40)
     distortionSpeed?: number; // seconds, 4-16, watery only (default 8)
 
-    // Reserved by SPEC §5/§7 for later phases. Accepted so config objects stay
-    // forward compatible, but attach() does nothing with them yet.
+    // Click sound: a built-in preset ('click', 'tick', 'pop', 'glass') or the URL
+    // of an audio file. null or absent means silent.
     sound?: string | null;
+    soundVolume?: number; // 0-1, default 0.5
+
+    // Reserved by SPEC §5/§7 for a later phase. Accepted so config objects stay
+    // forward compatible, but attach() does nothing with it yet.
     crack?: { enabled: boolean; clicksUntilCrack: number; resetOnReload: boolean };
 }
 
@@ -31,6 +35,7 @@ export const RANGES = {
     radius: [0, 32],
     distortionScale: [10, 50],
     distortionSpeed: [4, 16],
+    soundVolume: [0, 1],
 } as const;
 
 type NumericKey = keyof typeof RANGES;
@@ -85,8 +90,11 @@ export function resolveConfig(input: GlassConfig | null | undefined): ResolvedCo
         out.contrastMode = input.contrastMode;
     }
 
-    // Reserved keys pass through untouched.
-    if (input.sound === null || typeof input.sound === 'string') out.sound = input.sound;
+    // sound: a name or URL, or null for silent. An empty string is ignored.
+    if (input.sound === null) out.sound = null;
+    else if (typeof input.sound === 'string' && input.sound.trim()) out.sound = input.sound.trim();
+
+    // Reserved key passes through untouched.
     if (input.crack && typeof input.crack === 'object') out.crack = input.crack;
 
     return Object.freeze(out);

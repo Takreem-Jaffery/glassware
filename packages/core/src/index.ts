@@ -5,6 +5,7 @@ import {
     type BackgroundSampler,
     type PixelReader,
 } from './sampling';
+import { playSound } from './sound';
 import { TEXT_COLORS, type TextMode } from './visual';
 import {
     DEFAULT_DISTORTION_SCALE,
@@ -25,6 +26,8 @@ export type {
 } from './sampling';
 export { clearImageCache } from './images';
 export { supportsWateryGlass } from './watery';
+export { playSound, supportsSound, isSoundPreset, SOUND_PRESETS } from './sound';
+export type { SoundPreset } from './sound';
 
 export interface AttachOptions {
     // Replaces the canvas image reader, e.g. to read through your own
@@ -56,6 +59,7 @@ export interface GlassHandle {
     // page behind the element changed.
     refresh(): Promise<void>;
     // Remove everything attach() added and restore what was there before.
+    // Also stops the click sound.
     detach(): void;
 }
 
@@ -183,6 +187,13 @@ export function attach(
         }
     }
 
+    // A click, including one from the keyboard or a tap, plays the configured
+    // sound. A disabled button never receives the click, so it stays silent.
+    function onClick(): void {
+        if (detached) return;
+        if (current.sound) playSound(current.sound, current.soundVolume);
+    }
+
     function runContrast(): Promise<void> {
         const mine = ++token;
         pending = resolveBackgroundContrast(el, {
@@ -236,6 +247,7 @@ export function attach(
             if (detached) return;
             detached = true;
             token++;
+            el.removeEventListener('click', onClick);
             for (const name of MANAGED_PROPS) setProp(name, null);
             for (const name of MANAGED_ATTRS) restoreAttr(name);
             if (!hadClass) el.classList.remove('glass');
@@ -244,6 +256,7 @@ export function attach(
     };
 
     el.classList.add('glass');
+    el.addEventListener('click', onClick);
     applyStyles();
     registry.set(el, handle);
     runContrast();
