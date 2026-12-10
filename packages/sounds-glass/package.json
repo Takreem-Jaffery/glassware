@@ -1,0 +1,63 @@
+{
+  "name": "@glassware/sounds-glass",
+  "version": "0.1.0",
+  "description": "Recorded glass tap and glass drag sounds for Glassware buttons",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "CREDITS.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "build:audio": "node scripts/build-audio.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "glassware",
+    "sound",
+    "audio",
+    "ui-sounds",
+    "glass",
+    "button"
+  ],
+  "license": "MIT AND CC-BY-4.0 AND CC0-1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Takreem-Jaffery/glassware.git",
+    "directory": "packages/sounds-glass"
+  },
+  "homepage": "https://github.com/Takreem-Jaffery/glassware/tree/main/packages/sounds-glass#readme",
+  "bugs": {
+    "url": "https://github.com/Takreem-Jaffery/glassware/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsup": "^8.5.1",
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}
