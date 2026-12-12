@@ -5,7 +5,7 @@ import {
     type BackgroundSampler,
     type PixelReader,
 } from './sampling';
-import { playSound } from './sound';
+import { playSound, preloadSound, warmSound } from './sound';
 import { TEXT_COLORS, type TextMode } from './visual';
 import {
     DEFAULT_DISTORTION_SCALE,
@@ -14,8 +14,8 @@ import {
     supportsWateryGlass,
 } from './watery';
 
-export { resolveConfig, RANGES } from './config';
-export type { GlassConfig, GlassType, ResolvedConfig } from './config';
+export { resolveConfig, RANGES, TAP_RANGES } from './config';
+export type { GlassConfig, GlassType, ResolvedConfig, TapLayer, TapSound } from './config';
 export { resolveContrastMode, resolveContrast, measureBackground } from './sampling';
 export type {
     BackgroundMeasure,
@@ -26,7 +26,14 @@ export type {
 } from './sampling';
 export { clearImageCache } from './images';
 export { supportsWateryGlass } from './watery';
-export { playSound, supportsSound, isSoundPreset, SOUND_PRESETS } from './sound';
+export {
+    playSound,
+    preloadSound,
+    warmSound,
+    supportsSound,
+    isSoundPreset,
+    SOUND_PRESETS,
+} from './sound';
 export type { SoundPreset } from './sound';
 
 export interface AttachOptions {
@@ -194,6 +201,18 @@ export function attach(
         if (current.sound) playSound(current.sound, current.soundVolume);
     }
 
+    // Pressing the button is the first chance browsers give us to start audio,
+    // so a recorded sound is decoded then and is ready by the time of the click.
+    function onPress(): void {
+        if (detached) return;
+        if (current.sound && typeof current.sound === 'object') warmSound(current.sound);
+    }
+
+    // Recorded sounds start downloading as soon as they are configured.
+    function preload(): void {
+        if (current.sound && typeof current.sound === 'object') preloadSound(current.sound);
+    }
+
     function runContrast(): Promise<void> {
         const mine = ++token;
         pending = resolveBackgroundContrast(el, {
@@ -237,6 +256,7 @@ export function attach(
                 }
             }
             current = merged as GlassConfig;
+            preload();
             applyStyles();
             return runContrast();
         },
@@ -248,6 +268,7 @@ export function attach(
             detached = true;
             token++;
             el.removeEventListener('click', onClick);
+            el.removeEventListener('pointerdown', onPress);
             for (const name of MANAGED_PROPS) setProp(name, null);
             for (const name of MANAGED_ATTRS) restoreAttr(name);
             if (!hadClass) el.classList.remove('glass');
@@ -257,6 +278,8 @@ export function attach(
 
     el.classList.add('glass');
     el.addEventListener('click', onClick);
+    el.addEventListener('pointerdown', onPress);
+    preload();
     applyStyles();
     registry.set(el, handle);
     runContrast();

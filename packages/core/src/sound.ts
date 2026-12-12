@@ -4,8 +4,20 @@
 // browser with Web Audio (no audio files, nothing to host, works offline), or
 // anything else, which is treated as the URL of an audio file.
 //
+// A sound can also be a recorded TapSound (see config.ts): one or more audio
+// files that play together, each click slightly different in pitch and volume.
+// Their audio is decoded once and cached, and everything passes through a
+// limiter so quick repeated clicks cannot clip.
+//
 // Nothing here ever throws: a missing or blocked audio system just means the
 // button stays quiet.
+
+import {
+    DEFAULT_PITCH_VARIATION,
+    DEFAULT_VOLUME_VARIATION,
+    resolveTapSound,
+    type TapSound,
+} from './config';
 
 export const SOUND_PRESETS = ['click', 'tick', 'pop', 'glass'] as const;
 export type SoundPreset = (typeof SOUND_PRESETS)[number];
@@ -49,6 +61,7 @@ interface AudioGlobals {
     AudioContext?: typeof AudioContext;
     webkitAudioContext?: typeof AudioContext;
     Audio?: typeof Audio;
+    fetch?: typeof fetch;
 }
 
 function globals(): AudioGlobals {
@@ -76,11 +89,173 @@ function getContext(): AudioContext | null {
 export function resetSound(): void {
     const old = context;
     context = null;
+    bus = null;
+    buffers.clear();
+    bytes.clear();
     try {
         void old?.close?.()?.catch?.(() => {});
     } catch {
         // ignore
     }
+}
+
+// ---- Recorded taps ----------------------------------------------------
+
+// The raw bytes of each file, fetched once. These do not need an audio context,
+// so they can be loaded as soon as a button is attached.
+const bytes = new Map<string, Promise<ArrayBuffer | null>>();
+// Decoded audio, per context.
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+let bus: AudioNode | null = null;
+
+// Decode a data: URL ourselves, so it works under any content security policy
+// and without a network request.
+function dataUrlBytes(url: string): ArrayBuffer | null {
+    const comma = url.indexOf(',');
+    if (comma < 0) return null;
+    const head = url.slice(0, comma);
+    const payload = url.slice(comma + 1);
+    let binary: string;
+    try {
+        binary = /;base64$/i.test(head) ? atob(payload) : decodeURIComponent(payload);
+    } catch {
+        return null;
+    }
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i) & 0xff;
+    return out.buffer;
+}
+
+function loadBytes(url: string): Promise<ArrayBuffer | null> {
+    const cached = bytes.get(url);
+    if (cached) return cached;
+    const promise = (async () => {
+        if (url.startsWith('data:')) return dataUrlBytes(url);
+        const doFetch = globals().fetch;
+        if (!doFetch) return null;
+        const response = await doFetch(url);
+        if (!response.ok) return null;
+        return await response.arrayBuffer();
+    })().catch(() => null);
+    bytes.set(url, promise);
+    // A failed load is not remembered, so the next click can try again.
+    void promise.then((value) => {
+        if (value === null && bytes.get(url) === promise) bytes.delete(url);
+    });
+    return promise;
+}
+
+function loadBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    const cached = buffers.get(url);
+    if (cached) return cached;
+    const promise = loadBytes(url)
+        .then(async (data) => {
+            if (!data) return null;
+            // decodeAudioData takes ownership of what it is given, so give it a copy.
+            return await ctx.decodeAudioData(data.slice(0));
+        })
+        .catch(() => null);
+    buffers.set(url, promise);
+    void promise.then((value) => {
+        if (value === null && buffers.get(url) === promise) buffers.delete(url);
+    });
+    return promise;
+}
+
+// Everything recorded goes through one limiter before the speakers.
+function getBus(ctx: AudioContext): AudioNode {
+    if (bus) return bus;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -4;
+    limiter.knee.value = 3;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    limiter.connect(ctx.destination);
+    bus = limiter;
+    return bus;
+}
+
+function resumeContext(ctx: AudioContext): void {
+    if (ctx.state === 'suspended') {
+        try {
+            void ctx.resume().catch(() => {});
+        } catch {
+            // ignore
+        }
+    }
+}
+
+// Start fetching a recorded sound's files now, so they are ready by the first
+// click. Safe to call any time; does nothing for presets and URLs.
+export function preloadSound(sound: unknown): void {
+    try {
+        const tap = resolveTapSound(sound);
+        if (tap) for (const layer of tap.layers) void loadBytes(layer.url);
+    } catch {
+        // ignore
+    }
+}
+
+// Get a recorded sound ready to play instantly: create the audio context and
+// decode the files. Call it from a user gesture (a button press) so browsers
+// allow the context to start.
+export function warmSound(sound: unknown): void {
+    try {
+        const tap = resolveTapSound(sound);
+        if (!tap) return;
+        const ctx = getContext();
+        if (!ctx) return;
+        resumeContext(ctx);
+        for (const layer of tap.layers) void loadBuffer(ctx, layer.url);
+    } catch {
+        // ignore
+    }
+}
+
+const randomSigned = () => Math.random() * 2 - 1;
+
+function playTap(tap: TapSound, volume: number): void {
+    const ctx = getContext();
+    if (!ctx) return;
+    resumeContext(ctx);
+    const pitch = tap.pitchVariation ?? DEFAULT_PITCH_VARIATION;
+    const loudness = tap.volumeVariation ?? DEFAULT_VOLUME_VARIATION;
+    const loads = tap.layers.map((layer) => loadBuffer(ctx, layer.url));
+    // Decided now, at the click, not whenever the files finish loading.
+    const shifts = tap.layers.map(() => ({
+        rate: 1 + randomSigned() * pitch,
+        decibels: randomSigned() * loudness,
+    }));
+
+    void Promise.all(loads)
+        .then((decoded) => {
+            // The context was reset while the files were loading.
+            if (ctx !== context) return;
+            const out = getBus(ctx);
+            const start = ctx.currentTime;
+            tap.layers.forEach((layer, i) => {
+                const buffer = decoded[i];
+                if (!buffer) return;
+                const source = ctx.createBufferSource();
+                source.buffer = buffer;
+                source.playbackRate.value = shifts[i].rate;
+                const gain = ctx.createGain();
+                gain.gain.value = (layer.gain ?? 1) * volume * Math.pow(10, shifts[i].decibels / 20);
+                source.connect(gain);
+                gain.connect(out);
+                source.onended = () => {
+                    try {
+                        source.disconnect();
+                        gain.disconnect();
+                    } catch {
+                        // ignore
+                    }
+                };
+                source.start(start + (layer.delay ?? 0));
+            });
+        })
+        .catch(() => {});
 }
 
 // Whether this environment can play any sound at all.
@@ -139,14 +314,23 @@ function playUrl(url: string, volume: number): void {
     if (result && typeof result.catch === 'function') result.catch(() => {});
 }
 
-// Play a sound. `sound` is a preset name or an audio URL; `volume` is 0 to 1.
-export function playSound(sound: string | null | undefined, volume: number = DEFAULT_SOUND_VOLUME): void {
-    if (typeof sound !== 'string' || !sound.trim()) return;
+// Play a sound. `sound` is a preset name, an audio URL or a recorded TapSound;
+// `volume` is 0 to 1.
+export function playSound(
+    sound: string | TapSound | null | undefined,
+    volume: number = DEFAULT_SOUND_VOLUME
+): void {
     const level = clampVolume(volume);
     if (level === 0) return;
     try {
-        if (isSoundPreset(sound)) playPreset(sound, level);
-        else playUrl(sound.trim(), level);
+        if (typeof sound === 'string') {
+            if (!sound.trim()) return;
+            if (isSoundPreset(sound)) playPreset(sound, level);
+            else playUrl(sound.trim(), level);
+        } else if (sound && typeof sound === 'object') {
+            const tap = resolveTapSound(sound);
+            if (tap) playTap(tap, level);
+        }
     } catch {
         // A broken audio system must never break the button.
     }

@@ -3,6 +3,24 @@ import type { BackgroundTone } from './visual';
 // SPEC §7 config schema (web).
 export type GlassType = 'frosted' | 'watery';
 
+// One recording inside a sampled tap (see TapSound).
+export interface TapLayer {
+    url: string; // an audio file URL, or a data: URL
+    gain?: number; // loudness relative to the other layers, 0-4 (default 1)
+    delay?: number; // seconds after the click this layer starts, 0-1 (default 0)
+}
+
+// A recorded click made of one or more layers that play together. Every click
+// shifts each layer's pitch by a random amount up to `pitchVariation` (0.03 is
+// up to 3%) and its loudness by up to `volumeVariation` decibels, so repeated
+// clicks never sound identical. Sound packs such as @glassware/sounds-glass
+// export these.
+export interface TapSound {
+    layers: TapLayer[];
+    pitchVariation?: number; // 0-0.25 (default 0.03)
+    volumeVariation?: number; // dB, 0-12 (default 1.5)
+}
+
 export interface GlassConfig {
     type?: GlassType; // default 'frosted'; 'watery' falls back automatically
     transparency?: number; // 0.05-0.45, fill alpha (default 0.18 frosted, 0.08 watery)
@@ -14,9 +32,10 @@ export interface GlassConfig {
     distortionScale?: number; // 10-50, watery only (default 40)
     distortionSpeed?: number; // seconds, 4-16, watery only (default 8)
 
-    // Click sound: a built-in preset ('click', 'tick', 'pop', 'glass') or the URL
-    // of an audio file. null or absent means silent.
-    sound?: string | null;
+    // Click sound: a built-in preset ('click', 'tick', 'pop', 'glass'), the URL
+    // of an audio file, or a recorded TapSound from a sound pack. null or
+    // absent means silent.
+    sound?: string | TapSound | null;
     soundVolume?: number; // 0-1, default 0.5
 
     // Reserved by SPEC §5/§7 for a later phase. Accepted so config objects stay
@@ -38,10 +57,53 @@ export const RANGES = {
     soundVolume: [0, 1],
 } as const;
 
+export const TAP_RANGES = {
+    gain: [0, 4],
+    delay: [0, 1],
+    pitchVariation: [0, 0.25],
+    volumeVariation: [0, 12],
+} as const;
+
+export const DEFAULT_PITCH_VARIATION = 0.03;
+export const DEFAULT_VOLUME_VARIATION = 1.5;
+
 type NumericKey = keyof typeof RANGES;
 
 const clamp = (value: number, [min, max]: readonly [number, number]) =>
     Math.min(max, Math.max(min, value));
+
+// Check a TapSound: layers without a usable url are dropped, numbers are
+// clamped, and a tap left with no layers is not a sound at all (undefined).
+export function resolveTapSound(input: unknown): TapSound | undefined {
+    if (!input || typeof input !== 'object') return undefined;
+    const raw = input as Partial<TapSound>;
+    if (!Array.isArray(raw.layers)) return undefined;
+
+    const layers: TapLayer[] = [];
+    for (const item of raw.layers) {
+        if (!item || typeof item !== 'object') continue;
+        const url = typeof item.url === 'string' ? item.url.trim() : '';
+        if (!url) continue;
+        const layer: TapLayer = { url };
+        if (typeof item.gain === 'number' && Number.isFinite(item.gain)) {
+            layer.gain = clamp(item.gain, TAP_RANGES.gain);
+        }
+        if (typeof item.delay === 'number' && Number.isFinite(item.delay)) {
+            layer.delay = clamp(item.delay, TAP_RANGES.delay);
+        }
+        layers.push(layer);
+    }
+    if (layers.length === 0) return undefined;
+
+    const tap: TapSound = { layers };
+    if (typeof raw.pitchVariation === 'number' && Number.isFinite(raw.pitchVariation)) {
+        tap.pitchVariation = clamp(raw.pitchVariation, TAP_RANGES.pitchVariation);
+    }
+    if (typeof raw.volumeVariation === 'number' && Number.isFinite(raw.volumeVariation)) {
+        tap.volumeVariation = clamp(raw.volumeVariation, TAP_RANGES.volumeVariation);
+    }
+    return tap;
+}
 
 function colorIsValid(value: string): boolean {
     // CSS.supports is missing in some environments (and in jsdom). When it
@@ -90,9 +152,14 @@ export function resolveConfig(input: GlassConfig | null | undefined): ResolvedCo
         out.contrastMode = input.contrastMode;
     }
 
-    // sound: a name or URL, or null for silent. An empty string is ignored.
+    // sound: a name or URL, a recorded tap, or null for silent. An empty string
+    // and a tap with no usable layers are ignored.
     if (input.sound === null) out.sound = null;
     else if (typeof input.sound === 'string' && input.sound.trim()) out.sound = input.sound.trim();
+    else if (input.sound && typeof input.sound === 'object') {
+        const tap = resolveTapSound(input.sound);
+        if (tap) out.sound = tap;
+    }
 
     // Reserved key passes through untouched.
     if (input.crack && typeof input.crack === 'object') out.crack = input.crack;
