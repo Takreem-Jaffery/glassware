@@ -15,6 +15,7 @@
 import {
     DEFAULT_PITCH_VARIATION,
     DEFAULT_VOLUME_VARIATION,
+    resolveSlideSound,
     resolveTapSound,
     type TapSound,
 } from './config';
@@ -190,11 +191,21 @@ function resumeContext(ctx: AudioContext): void {
 // click. Safe to call any time; does nothing for presets and URLs.
 export function preloadSound(sound: unknown): void {
     try {
-        const tap = resolveTapSound(sound);
-        if (tap) for (const layer of tap.layers) void loadBytes(layer.url);
+        for (const url of urlsOf(sound)) void loadBytes(url);
     } catch {
         // ignore
     }
+}
+
+// The audio files a recorded tap or a slide sound needs.
+function urlsOf(sound: unknown): string[] {
+    const tap = resolveTapSound(sound);
+    if (tap) return tap.layers.map((layer) => layer.url);
+    if (sound && typeof sound === 'object') {
+        const slide = resolveSlideSound(sound);
+        if (slide) return [slide.url];
+    }
+    return [];
 }
 
 // Get a recorded sound ready to play instantly: create the audio context and
@@ -202,12 +213,12 @@ export function preloadSound(sound: unknown): void {
 // allow the context to start.
 export function warmSound(sound: unknown): void {
     try {
-        const tap = resolveTapSound(sound);
-        if (!tap) return;
+        const urls = urlsOf(sound);
+        if (urls.length === 0) return;
         const ctx = getContext();
         if (!ctx) return;
         resumeContext(ctx);
-        for (const layer of tap.layers) void loadBuffer(ctx, layer.url);
+        for (const url of urls) void loadBuffer(ctx, url);
     } catch {
         // ignore
     }
@@ -256,6 +267,114 @@ function playTap(tap: TapSound, volume: number): void {
             });
         })
         .catch(() => {});
+}
+
+// ---- Slide sound ------------------------------------------------------
+
+// Dragging faster than this many pixels per second is full volume.
+export const SLIDE_FULL_SPEED = 1500;
+// Slower than this counts as standing still.
+export const SLIDE_MIN_SPEED = 20;
+const SLIDE_PEAK = 0.8;
+const SLIDE_ATTACK = 0.03; // seconds; how quickly it swells when the drag speeds up
+const SLIDE_RELEASE = 0.12; // seconds; how quickly it fades when the drag slows or stops
+
+// How loud a drag speed (pixels per second) is, 0 to 1. Only the volume
+// follows the speed; the pitch never changes.
+export function slideLevel(speed: number): number {
+    if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < SLIDE_MIN_SPEED) return 0;
+    return Math.pow(Math.min(1, speed / SLIDE_FULL_SPEED), 1.2);
+}
+
+export interface SlideVoice {
+    // Tell it how fast the drag is going, in pixels per second. 0 is a pause.
+    move(speed: number): void;
+    // The drag is over: fade out and stop.
+    end(): void;
+}
+
+// One drag's worth of sound. The loop starts the first time the drag moves, at
+// a random point so repeated drags don't sound the same.
+export function createSlideVoice(
+    sound: unknown,
+    volume: number = DEFAULT_SOUND_VOLUME
+): SlideVoice {
+    const spec = resolveSlideSound(sound);
+    const level = clampVolume(volume);
+    let speedLevel = 0;
+    let started = false;
+    let ended = false;
+    let ctx: AudioContext | null = null;
+    let gain: GainNode | null = null;
+    let source: AudioBufferSourceNode | null = null;
+    let lastTarget = 0;
+
+    const apply = (): void => {
+        if (!ctx || !gain) return;
+        try {
+            const target = speedLevel * (spec?.gain ?? 1) * level * SLIDE_PEAK;
+            const rising = target > lastTarget;
+            gain.gain.setTargetAtTime(target, ctx.currentTime, rising ? SLIDE_ATTACK : SLIDE_RELEASE);
+            lastTarget = target;
+        } catch {
+            // ignore
+        }
+    };
+
+    const begin = (): void => {
+        if (started || ended || !spec || level === 0) return;
+        started = true;
+        const c = getContext();
+        if (!c) return;
+        resumeContext(c);
+        void loadBuffer(c, spec.url)
+            .then((buffer) => {
+                if (!buffer || ended || c !== context) return;
+                ctx = c;
+                gain = c.createGain();
+                gain.gain.value = 0;
+                source = c.createBufferSource();
+                source.buffer = buffer;
+                source.loop = true;
+                source.connect(gain);
+                gain.connect(getBus(c));
+                source.start(c.currentTime, Math.random() * (buffer.duration || 0));
+                apply();
+            })
+            .catch(() => {});
+    };
+
+    return {
+        move(speed) {
+            if (ended || !spec || level === 0) return;
+            speedLevel = slideLevel(speed);
+            if (speedLevel > 0) begin();
+            apply();
+        },
+        end() {
+            if (ended) return;
+            ended = true;
+            speedLevel = 0;
+            apply();
+            const playing = source;
+            const bridge = gain;
+            if (playing && ctx) {
+                try {
+                    playing.onended = () => {
+                        try {
+                            playing.disconnect();
+                            bridge?.disconnect();
+                        } catch {
+                            // ignore
+                        }
+                    };
+                    playing.stop(ctx.currentTime + SLIDE_RELEASE * 5);
+                } catch {
+                    // ignore
+                }
+            }
+        },
+    };
 }
 
 // Whether this environment can play any sound at all.

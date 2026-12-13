@@ -21,6 +21,14 @@ export interface TapSound {
     volumeVariation?: number; // dB, 0-12 (default 1.5)
 }
 
+// A sound that plays while a button is dragged. `url` is a seamless loop (it is
+// repeated for as long as the drag lasts); its loudness follows the drag speed.
+// Sound packs such as @glassware/sounds-glass export these.
+export interface SlideSound {
+    url: string; // an audio file URL, or a data: URL
+    gain?: number; // loudness, 0-4 (default 1)
+}
+
 export interface GlassConfig {
     type?: GlassType; // default 'frosted'; 'watery' falls back automatically
     transparency?: number; // 0.05-0.45, fill alpha (default 0.18 frosted, 0.08 watery)
@@ -37,6 +45,11 @@ export interface GlassConfig {
     // absent means silent.
     sound?: string | TapSound | null;
     soundVolume?: number; // 0-1, default 0.5
+
+    // Plays while the button is dragged, getting louder the faster you drag.
+    // A SlideSound from a sound pack, or the URL of a seamless loop. null or
+    // absent means silent. Uses soundVolume too.
+    slideSound?: string | SlideSound | null;
 
     // Reserved by SPEC §5/§7 for a later phase. Accepted so config objects stay
     // forward compatible, but attach() does nothing with it yet.
@@ -60,6 +73,7 @@ export const RANGES = {
 export const TAP_RANGES = {
     gain: [0, 4],
     delay: [0, 1],
+    slideGain: [0, 4],
     pitchVariation: [0, 0.25],
     volumeVariation: [0, 12],
 } as const;
@@ -103,6 +117,24 @@ export function resolveTapSound(input: unknown): TapSound | undefined {
         tap.volumeVariation = clamp(raw.volumeVariation, TAP_RANGES.volumeVariation);
     }
     return tap;
+}
+
+// Check a SlideSound. A plain URL string counts as { url }. Returns undefined
+// when there is nothing usable.
+export function resolveSlideSound(input: unknown): SlideSound | undefined {
+    if (typeof input === 'string') {
+        const url = input.trim();
+        return url ? { url } : undefined;
+    }
+    if (!input || typeof input !== 'object') return undefined;
+    const raw = input as Partial<SlideSound>;
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    if (!url) return undefined;
+    const out: SlideSound = { url };
+    if (typeof raw.gain === 'number' && Number.isFinite(raw.gain)) {
+        out.gain = clamp(raw.gain, TAP_RANGES.slideGain);
+    }
+    return out;
 }
 
 function colorIsValid(value: string): boolean {
@@ -159,6 +191,13 @@ export function resolveConfig(input: GlassConfig | null | undefined): ResolvedCo
     else if (input.sound && typeof input.sound === 'object') {
         const tap = resolveTapSound(input.sound);
         if (tap) out.sound = tap;
+    }
+
+    // slideSound: a loop, or null for silent. Anything unusable is ignored.
+    if (input.slideSound === null) out.slideSound = null;
+    else if (input.slideSound !== undefined) {
+        const slide = resolveSlideSound(input.slideSound);
+        if (slide) out.slideSound = slide;
     }
 
     // Reserved key passes through untouched.
