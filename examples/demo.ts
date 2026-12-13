@@ -9,12 +9,17 @@ import {
   measureBackground,
   supportsWateryGlass,
   RANGES,
+  playSound,
   type BackgroundMeasure,
   type BackgroundSampler,
   type GlassConfig,
   type GlassHandle,
   type GlassType,
+  type SlideSound,
+  type TapSound,
 } from '../packages/core/src/index';
+import { glass } from '../packages/sounds-glass/src/index';
+import { DEFAULT_SOUND_VOLUME } from '../packages/core/src/sound';
 import {
   DEFAULT_DISTORTION_SCALE,
   DEFAULT_DISTORTION_SPEED,
@@ -349,8 +354,9 @@ handles.push(live);
 // Controls
 // ---------------------------------------------------------------------------
 
-type SliderKey = 'transparency' | 'blur' | 'radius' | 'distortionScale' | 'distortionSpeed';
-const SLIDERS: SliderKey[] = ['transparency', 'blur', 'radius', 'distortionScale', 'distortionSpeed'];
+type SliderKey = 'transparency' | 'blur' | 'radius' | 'distortionScale' | 'distortionSpeed' | 'soundVolume';
+const SLIDERS: SliderKey[] = ['transparency', 'blur', 'radius', 'distortionScale', 'distortionSpeed', 'soundVolume'];
+const TWO_DECIMALS: SliderKey[] = ['transparency', 'soundVolume'];
 
 const sliders = {} as Record<SliderKey, HTMLInputElement>;
 const outputs = {} as Record<SliderKey, HTMLOutputElement>;
@@ -358,7 +364,7 @@ for (const key of SLIDERS) {
   const input = $<HTMLInputElement>(key);
   input.min = String(RANGES[key][0]);
   input.max = String(RANGES[key][1]);
-  input.step = key === 'transparency' ? '0.01' : '1';
+  input.step = key === 'transparency' ? '0.01' : key === 'soundVolume' ? '0.05' : '1';
   sliders[key] = input;
   outputs[key] = $<HTMLOutputElement>(`${key}-out`);
 }
@@ -367,6 +373,8 @@ const typeSelect = $<HTMLSelectElement>('type');
 const tintInput = $<HTMLInputElement>('tint');
 const edgeInput = $<HTMLInputElement>('edge');
 const contrastSelect = $<HTMLSelectElement>('contrast');
+const soundSelect = $<HTMLSelectElement>('sound');
+const slideSelect = $<HTMLSelectElement>('slideSound');
 const snippet = $('snippet');
 const status = $('status');
 
@@ -382,6 +390,7 @@ function defaultsFor(type: GlassType): Record<SliderKey, number> {
     radius: 12,
     distortionScale: DEFAULT_DISTORTION_SCALE,
     distortionSpeed: DEFAULT_DISTORTION_SPEED,
+    soundVolume: DEFAULT_SOUND_VOLUME,
   };
 }
 
@@ -399,9 +408,19 @@ function buildSnippet(): string {
   if (state.contrastMode !== undefined) add('contrastMode', `'${state.contrastMode}'`);
   if (watery && state.distortionScale !== undefined) add('distortionScale', state.distortionScale);
   if (watery && state.distortionSpeed !== undefined) add('distortionSpeed', state.distortionSpeed);
+  const recordedTap = state.sound === glass.tap;
+  const recordedSlide = state.slideSound === glass.slide;
+  if (recordedTap) add('sound', 'glass.tap');
+  else if (typeof state.sound === 'string') add('sound', `'${state.sound}'`);
+  if (recordedSlide) add('slideSound', 'glass.slide');
+  if ((state.sound || state.slideSound) && state.soundVolume !== undefined) {
+    add('soundVolume', Number(state.soundVolume.toFixed(2)));
+  }
 
   const call = lines.length ? `attach(button, {\n${lines.join('\n')}\n});` : 'attach(button);';
-  return `import '@glassware/core/glassware.css';\nimport { attach } from '@glassware/core';\n\n${call}`;
+  const imports = ["import '@glassware/core/glassware.css';", "import { attach } from '@glassware/core';"];
+  if (recordedTap || recordedSlide) imports.push("import { glass } from '@glassware/sounds-glass';");
+  return `${imports.join('\n')}\n\n${call}`;
 }
 
 // Sliders show the value in effect: your setting, or the default for this type.
@@ -412,8 +431,11 @@ function render(): void {
   for (const key of SLIDERS) {
     const value = state[key] ?? defaults[key];
     sliders[key].value = String(value);
-    outputs[key].textContent = key === 'transparency' ? value.toFixed(2) : String(value);
+    outputs[key].textContent = TWO_DECIMALS.includes(key) ? value.toFixed(2) : String(value);
   }
+  sliders.soundVolume.disabled = !state.sound && !state.slideSound;
+  soundSelect.value = state.sound === glass.tap ? 'pack' : typeof state.sound === 'string' ? state.sound : '';
+  slideSelect.value = state.slideSound ? 'pack' : '';
   sliders.distortionScale.disabled = type !== 'watery';
   sliders.distortionSpeed.disabled = type !== 'watery';
 
@@ -467,6 +489,9 @@ function applyLive(): void {
     contrastMode: state.contrastMode,
     distortionScale: state.distortionScale,
     distortionSpeed: state.distortionSpeed,
+    sound: state.sound,
+    slideSound: state.slideSound,
+    soundVolume: state.soundVolume,
   };
   void live.update(config).then(showStatus);
 }
@@ -504,6 +529,25 @@ contrastSelect.addEventListener('change', () => {
   else state.contrastMode = contrastSelect.value as 'light' | 'dark';
   changed();
 });
+
+soundSelect.addEventListener('change', () => {
+  if (soundSelect.value === '') delete state.sound;
+  else if (soundSelect.value === 'pack') state.sound = glass.tap as TapSound;
+  else state.sound = soundSelect.value;
+  changed();
+  // Choosing a sound plays it, and the choice is a click, so the browser allows it.
+  playSound(state.sound, state.soundVolume);
+});
+
+// The drag sound has no preview of its own: drag the glass button to hear it.
+slideSelect.addEventListener('change', () => {
+  if (slideSelect.value === 'pack') state.slideSound = glass.slide as SlideSound;
+  else delete state.slideSound;
+  changed();
+});
+
+// Let go of the volume slider to hear the new level.
+sliders.soundVolume.addEventListener('change', () => playSound(state.sound, state.soundVolume));
 
 bgSelect.addEventListener('change', () => setBackground(bgSelect.value));
 
@@ -571,8 +615,20 @@ function moveLiveTo(x: number, y: number): void {
   measureLiveSoon();
 }
 
+// Letting go after a drag is not a click, so it should not make a sound.
+let dragged = false;
+liveButton.addEventListener(
+  'click',
+  (e) => {
+    if (dragged) e.stopImmediatePropagation();
+    dragged = false;
+  },
+  true
+);
+
 liveButton.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  dragged = false;
   liveButton.setPointerCapture(e.pointerId);
   liveButton.classList.add('dragging');
   const startX = e.clientX;
@@ -580,7 +636,10 @@ liveButton.addEventListener('pointerdown', (e) => {
   const fromX = offsetX;
   const fromY = offsetY;
 
-  const move = (ev: PointerEvent) => moveLiveTo(fromX + ev.clientX - startX, fromY + ev.clientY - startY);
+  const move = (ev: PointerEvent) => {
+    if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 4) dragged = true;
+    moveLiveTo(fromX + ev.clientX - startX, fromY + ev.clientY - startY);
+  };
   const end = () => {
     liveButton.classList.remove('dragging');
     liveButton.removeEventListener('pointermove', move);

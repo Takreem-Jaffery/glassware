@@ -1,7 +1,7 @@
 # @glassware/sounds-glass
 
 Recorded glass sounds for [Glassware](https://github.com/Takreem-Jaffery/glassware) buttons: a layered glass
-tap for clicks, and a glass-dragging sound that follows how fast you drag.
+tap for clicks, and a glass-dragging sound that gets louder the faster you drag.
 
 ```sh
 npm install @glassware/core @glassware/sounds-glass
@@ -21,12 +21,12 @@ attach(button, {
 
 The click mixes a deep tap with a ringing glass tone, and every click changes each layer's pitch and loudness
 slightly, so repeated clicks never sound identical. The drag sound is a seamless loop whose loudness follows
-the drag speed.
+the drag speed; its pitch never changes.
 
 The audio is embedded in the package as data URLs, so there are no files to host and no bundler setup. It adds
-about 90 KB to what you import, which is why it is a separate package: `@glassware/core` itself stays small.
+about 110 KB to what you import, which is why it is a separate package: `@glassware/core` itself stays small.
 
-Requires a version of `@glassware/core` that accepts sound objects.
+Requires `@glassware/core` 0.4.0 or newer, the first version that accepts recorded sounds.
 
 ## Credits
 

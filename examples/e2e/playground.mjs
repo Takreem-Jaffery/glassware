@@ -287,6 +287,147 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
     await context.close();
 }
 
+// ---------------------------------------------------------------------------
+// 6. Click sound controls
+// ---------------------------------------------------------------------------
+{
+    const { page, context, errors } = await newPage({ width: 1280, height: 800 }, { reducedMotion: 'reduce' });
+    // Count tones instead of making noise: each oscillator is one tone.
+    await page.evaluate(() => {
+        window.__tones = 0;
+        const param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+        window.AudioContext = class {
+            currentTime = 0;
+            state = 'running';
+            destination = {};
+            createOscillator() { window.__tones++; return { type: '', frequency: param(), connect() {}, start() {}, stop() {} }; }
+            createGain() { return { gain: param(), connect() {} }; }
+            resume() { return Promise.resolve(); }
+            close() { return Promise.resolve(); }
+        };
+    });
+    const tones = () => page.evaluate(() => window.__tones);
+    const dragLive = async (dx) => {
+        const box = await page.locator('#live').boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 6 });
+        await page.mouse.up();
+    };
+
+    check('sound is off at first: a click is silent', (await page.click('#live'), await tones()) === 0);
+    check('the volume slider is disabled while the sound is off', await page.locator('#soundVolume').isDisabled());
+
+    await page.selectOption('#sound', 'glass');
+    check('choosing a sound plays it (glass is four tones)', (await tones()) === 4, `tones ${await tones()}`);
+    check('the volume slider is enabled once a sound is chosen', await page.locator('#soundVolume').isEnabled());
+    check('the code snippet includes the sound', (await page.textContent('#snippet')).includes("sound: 'glass'"));
+
+    await page.click('#live');
+    check('clicking the glass button plays the sound', (await tones()) === 8, `tones ${await tones()}`);
+
+    await dragLive(120);
+    check('dragging the button does not play it', (await tones()) === 8, `tones ${await tones()}`);
+    await page.click('#live');
+    check('a click after a drag plays again', (await tones()) === 12, `tones ${await tones()}`);
+
+    await page.selectOption('#sound', 'tick');
+    await page.fill('#soundVolume', '0.8');
+    await page.locator('#soundVolume').dispatchEvent('input');
+    await page.locator('#soundVolume').dispatchEvent('change');
+    check('the volume appears in the snippet', (await page.textContent('#snippet')).includes('soundVolume: 0.8'), await page.textContent('#snippet'));
+
+    await page.selectOption('#sound', '');
+    const before = await tones();
+    await page.click('#live');
+    check('choosing Off silences it again', (await tones()) === before);
+    check('the snippet drops the sound', !(await page.textContent('#snippet')).includes('sound'));
+
+    await page.selectOption('#sound', 'pop');
+    await page.click('#reset');
+    check('Reset turns the sound off', (await page.inputValue('#sound')) === '');
+    check('no errors with sound controls', errors.length === 0, errors.join(' | '));
+    await context.close();
+}
+
+// ---------------------------------------------------------------------------
+// 7. Recorded sounds: the glass tap and the drag sound
+// ---------------------------------------------------------------------------
+{
+    const { page, context, errors } = await newPage({ width: 1280, height: 800 }, { reducedMotion: 'reduce' });
+    // A stand-in for Web Audio that counts what would be played, so the test is silent.
+    await page.evaluate(() => {
+        const a = (window.__audio = { sources: 0, loops: 0, stopped: 0, targets: [], decoded: 0 });
+        const param = () => ({ value: 0, setTargetAtTime(v) { a.targets.push(v); } });
+        window.AudioContext = class {
+            currentTime = 0;
+            state = 'running';
+            destination = {};
+            decodeAudioData() { a.decoded++; return Promise.resolve({ duration: 0.8 }); }
+            createBufferSource() {
+                a.sources++;
+                return {
+                    buffer: null, loop: false, playbackRate: { value: 1 }, connect() {}, disconnect() {},
+                    start() { if (this.loop) a.loops++; }, stop() { a.stopped++; },
+                };
+            }
+            createGain() { return { gain: param(), connect() {}, disconnect() {} }; }
+            createDynamicsCompressor() {
+                return { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect() {} };
+            }
+            resume() { return Promise.resolve(); }
+            close() { return Promise.resolve(); }
+        };
+    });
+    const audio = () => page.evaluate(() => ({ ...window.__audio, targets: [...window.__audio.targets] }));
+    const waitFor = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 3000 }).then(() => true, () => false);
+    const dragLiveFast = async (dx) => {
+        const box = await page.locator('#live').boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 12 });
+    };
+
+    check('the recorded click and drag sounds are offered',
+        (await page.locator('#sound option[value="pack"]').count()) === 1 &&
+        (await page.locator('#slideSound option[value="pack"]').count()) === 1);
+
+    await page.selectOption('#sound', 'pack');
+    check('choosing the recorded tap plays both of its layers', await waitFor(() => window.__audio.sources === 2), `sources ${(await audio()).sources}`);
+    check('the snippet uses the sound pack', (await page.textContent('#snippet')).includes('sound: glass.tap') &&
+        (await page.textContent('#snippet')).includes("from '@glassware/sounds-glass'"));
+    check('the volume slider is enabled by the recorded sound', await page.locator('#soundVolume').isEnabled());
+
+    await page.click('#live');
+    check('clicking plays the recorded tap again', await waitFor(() => window.__audio.sources === 4), `sources ${(await audio()).sources}`);
+
+    check('the drag sound is silent until chosen', (await audio()).loops === 0);
+    await page.selectOption('#slideSound', 'pack');
+    check('the snippet includes the drag sound', (await page.textContent('#snippet')).includes('slideSound: glass.slide'));
+
+    await dragLiveFast(260);
+    check('dragging starts the looping drag sound', await waitFor(() => window.__audio.loops === 1), JSON.stringify(await audio()));
+    check('the drag sound has volume while the button moves', (await audio()).targets.some((v) => v > 0));
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    const after = await audio();
+    check('releasing fades the drag sound out and stops it', after.targets[after.targets.length - 1] === 0 && after.stopped >= 1, JSON.stringify(after));
+    check('dragging did not also play the click', after.sources === 5, `sources ${after.sources}`);
+
+    await page.click('#live');
+    check('a click after a drag plays the tap again', await waitFor(() => window.__audio.sources === 7), `sources ${(await audio()).sources}`);
+
+    await page.selectOption('#slideSound', '');
+    await dragLiveFast(-200);
+    await page.mouse.up();
+    check('turning the drag sound off silences dragging', (await audio()).loops === 1);
+
+    await page.click('#reset');
+    check('Reset turns both sounds off', (await page.inputValue('#sound')) === '' && (await page.inputValue('#slideSound')) === '');
+    check('no errors with recorded sounds', errors.length === 0, errors.join(' | '));
+    await context.close();
+}
+
 await browser.close();
 await server.close();
 
