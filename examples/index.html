@@ -103,6 +103,30 @@
           </select>
         </div>
 
+        <div class="field">
+          <label for="sound">Click sound</label>
+          <select id="sound">
+            <option value="">Off</option>
+            <option value="click">Click</option>
+            <option value="tick">Tick</option>
+            <option value="pop">Pop</option>
+            <option value="glass">Glass (synthesized)</option>
+            <option value="pack">Glass tap (recorded)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="slideSound">Drag sound</label>
+          <select id="slideSound">
+            <option value="">Off</option>
+            <option value="pack">Glass drag (recorded)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="soundVolume">Volume <output id="soundVolume-out"></output></label>
+          <input id="soundVolume" type="range">
+        </div>
+        <p class="note sound-note">Choosing a click sound plays it. Click the glass button to hear it, and drag it to hear the drag sound: it gets louder the faster you drag.</p>
+
         <div class="actions">
           <button id="reset" type="button" class="plain">Reset</button>
           <button id="copy" type="button" class="plain">Copy code</button>

@@ -163,7 +163,7 @@ and `background-blend-mode` are not modelled and fall back to the rough
 estimate. Cross-origin images need CORS headers to be readable; otherwise
 the fallbacks apply.
 
-## 5. Interaction Tokens (reserved for Phase 0.5+, not implemented yet)
+## 5. Interaction Tokens (sound is implemented; crack is reserved for a later phase)
 
 | Token                  | Purpose                                    |
 |-------------------------|---------------------------------------------|
@@ -171,10 +171,48 @@ the fallbacks apply.
 | `--glass-crack-clicks`  | Number of clicks before crack animation begins |
 | `--glass-crack-reset`   | Whether crack state persists across reloads |
 
-These are declared now so future modules plug into named, agreed-upon
-slots instead of inventing new conventions per platform. See §7 for how
-these surface in the JS config object once implemented — this table
-documents the token names and intent; §7 documents the code shape.
+These are declared so modules plug into named, agreed-upon slots instead
+of inventing new conventions per platform. See §7 for how they surface in
+the JS config object: this table documents the token names and intent; §7
+documents the code shape. On the web, sound is configured through the
+`sound`, `soundVolume` and `slideSound` config keys rather than a CSS
+variable; crack is not implemented yet.
+
+### 5.1 Sound
+
+Silent unless configured. Native implementations should follow the same
+behavior and values.
+
+- **Click.** A click, including one from the keyboard or a tap, plays `sound`:
+  a built-in preset (`click`, `tick`, `pop`, `glass`; synthesized, no files),
+  the URL of an audio file, or a **recorded tap**. A recorded tap is one or
+  more layers that play together, each starting `delay` seconds after the
+  click at its own `gain`. On every click each layer's pitch is shifted by a
+  random amount up to `pitchVariation` (default 0.03, so up to 3%) and its
+  loudness by up to `volumeVariation` decibels (default 1.5), so repeated
+  clicks are never identical. A disabled button makes no sound.
+- **Volume.** `soundVolume` (0 to 1, default 0.5) scales both the click and the
+  drag sound. Recorded sound goes through a limiter so rapid overlapping
+  clicks cannot clip.
+- **Drag.** While the primary pointer button is held and the pointer has moved
+  more than 6 px from where it went down, `slideSound` plays: a seamless loop,
+  started at a random point. Only its **volume** follows the drag speed; its
+  pitch and playback rate never change. The speed is smoothed, and it is silent
+  below 20 px/s and reaches full volume at 1500 px/s, rising as speed to the
+  power 1.2. The sound swells with a time constant of about 30 ms and fades
+  with one of about 120 ms. If the pointer is held still, it fades out. It
+  fades and stops on release or cancel, and when the element is detached or
+  `slideSound` is turned off. A press that moves less than 6 px is a click and
+  stays silent.
+- **Manual drags.** `slide(speed)` and `endSlide()` (§7.1) drive the same
+  sound for drags the developer tracks, with the speed in pixels per second.
+- **Loading.** Recorded files are fetched when the sound is configured and
+  decoded when the button is first pressed (the first moment browsers allow
+  audio to start), so the first click has no delay. `data:` URLs are decoded
+  without a network request.
+- **Never fails.** With no audio support, a blocked audio system or a file that
+  cannot load, the button stays quiet and its other behavior is unchanged. A
+  layer that fails to load is skipped; the others still play.
 
 ## 6. Naming Conventions
 
@@ -230,8 +268,15 @@ set these by hand, with the exception noted in §6.1 for zero-JS use.
   distortionScale: 10–50,             // default 40; watery only
   distortionSpeed: 4–16,              // seconds, default 8; watery only
 
+  sound: string | TapSound | null,        // preset name, audio URL or recorded tap; absent/null = silent
+  soundVolume: 0–1,                       // default 0.5; applies to sound and slideSound
+  slideSound: string | SlideSound | null, // drag sound (a seamless loop, or its URL); absent/null = silent
+
+  // TapSound   = { layers: { url: string, gain?: 0–4, delay?: 0–1 s }[],
+  //                pitchVariation?: 0–0.25 (default 0.03), volumeVariation?: 0–12 dB (default 1.5) }
+  // SlideSound = { url: string, gain?: 0–4 }
+
   // reserved, not yet implemented:
-  sound: string | null,
   crack: { enabled: boolean, clicksUntilCrack: number, resetOnReload: boolean }
 }
 ```
@@ -242,6 +287,12 @@ unknown option value is ignored, so the default applies. Only values the
 developer actually set are applied, so per-type defaults (§2) and
 stylesheet defaults stay in effect for everything else.
 
+For sounds: an empty `sound` string, or a tap or slide sound with no usable
+`url` (a tap with no usable layers), is ignored; a layer without a `url` is
+dropped; `gain`, `delay`, `pitchVariation` and `volumeVariation` are clamped
+to their ranges, and a non-number is ignored. A plain URL string for
+`slideSound` means `{ url }`. `null` means silent.
+
 ### 7.1 Web API
 
 ```js
@@ -250,7 +301,9 @@ const glass = glassware.attach(element, config, options);  // returns a handle
 glass.ready            // Promise: text color for the current config is decided
 glass.update(config)   // merge over current settings; undefined resets a key
 glass.refresh()        // re-measure the background (it changed behind the element)
-glass.detach()         // remove everything attach() added and restore the original state
+glass.slide(speed)     // play the drag sound for a drag you track yourself (px per second; 0 = paused)
+glass.endSlide()       // that drag is over: fade out and stop
+glass.detach()         // remove everything attach() added and restore the original state; stops sound
 glass.config           // the validated config currently applied
 glass.measurement      // what the latest measurement found: { luminance, contrastLuminance, color, source }
                        // (null before the first one, and when the mode is declared)

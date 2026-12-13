@@ -5,7 +5,13 @@ import {
     type BackgroundSampler,
     type PixelReader,
 } from './sampling';
-import { playSound } from './sound';
+import {
+    createSlideVoice,
+    playSound,
+    preloadSound,
+    warmSound,
+    type SlideVoice,
+} from './sound';
 import { TEXT_COLORS, type TextMode } from './visual';
 import {
     DEFAULT_DISTORTION_SCALE,
@@ -14,8 +20,15 @@ import {
     supportsWateryGlass,
 } from './watery';
 
-export { resolveConfig, RANGES } from './config';
-export type { GlassConfig, GlassType, ResolvedConfig } from './config';
+export { resolveConfig, RANGES, TAP_RANGES } from './config';
+export type {
+    GlassConfig,
+    GlassType,
+    ResolvedConfig,
+    SlideSound,
+    TapLayer,
+    TapSound,
+} from './config';
 export { resolveContrastMode, resolveContrast, measureBackground } from './sampling';
 export type {
     BackgroundMeasure,
@@ -26,8 +39,18 @@ export type {
 } from './sampling';
 export { clearImageCache } from './images';
 export { supportsWateryGlass } from './watery';
-export { playSound, supportsSound, isSoundPreset, SOUND_PRESETS } from './sound';
-export type { SoundPreset } from './sound';
+export {
+    playSound,
+    preloadSound,
+    warmSound,
+    createSlideVoice,
+    slideLevel,
+    SLIDE_FULL_SPEED,
+    supportsSound,
+    isSoundPreset,
+    SOUND_PRESETS,
+} from './sound';
+export type { SoundPreset, SlideVoice } from './sound';
 
 export interface AttachOptions {
     // Replaces the canvas image reader, e.g. to read through your own
@@ -58,8 +81,15 @@ export interface GlassHandle {
     // Re-measure the background and pick the text color again, e.g. after the
     // page behind the element changed.
     refresh(): Promise<void>;
+    // Play the slide sound for a drag you track yourself. Call it as the drag
+    // moves with its speed in pixels per second (0 for a pause), and endSlide()
+    // when it is over. Only needed when slideSound is set and the built-in drag
+    // tracking doesn't fit, for example when you move the element with your own
+    // code. Does nothing when slideSound is not set.
+    slide(speed: number): void;
+    endSlide(): void;
     // Remove everything attach() added and restore what was there before.
-    // Also stops the click sound.
+    // Also stops the click and slide sounds.
     detach(): void;
 }
 
@@ -194,6 +224,118 @@ export function attach(
         if (current.sound) playSound(current.sound, current.soundVolume);
     }
 
+    // ---- Slide sound ----
+    // One voice per drag. It is shared by the built-in drag tracking below and
+    // the manual slide() / endSlide().
+    let voice: SlideVoice | null = null;
+
+    function slideVoice(): SlideVoice | null {
+        if (!voice && current.slideSound) {
+            voice = createSlideVoice(current.slideSound, current.soundVolume);
+        }
+        return voice;
+    }
+
+    function stopSlide(): void {
+        voice?.end();
+        voice = null;
+    }
+
+    // A press that moves further than this is a drag; less is a click with a
+    // slightly unsteady finger, which stays silent.
+    const DRAG_START_DISTANCE = 6;
+    const SPEED_SMOOTHING = 0.35; // how much each new reading counts
+    const STILL_AFTER_MS = 60; // no movement this long means slowing down
+    const WATCH_EVERY_MS = 50;
+    const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+    interface Drag {
+        startX: number;
+        startY: number;
+        x: number;
+        y: number;
+        time: number;
+        speed: number;
+        moved: boolean;
+        timer: ReturnType<typeof setInterval>;
+    }
+    let drag: Drag | null = null;
+    const view = doc.defaultView;
+
+    function onDragMove(event: Event): void {
+        if (!drag || detached) return;
+        const e = event as MouseEvent;
+        const t = now();
+        const distance = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+        // Moves that arrive within a few milliseconds would read as huge speeds.
+        const seconds = Math.max(t - drag.time, 8) / 1000;
+        if (!drag.moved) {
+            if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < DRAG_START_DISTANCE) return;
+            drag.moved = true;
+        }
+        const reading = distance / seconds;
+        drag.speed = drag.speed === 0 ? reading : drag.speed * (1 - SPEED_SMOOTHING) + reading * SPEED_SMOOTHING;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        drag.time = t;
+        slideVoice()?.move(drag.speed);
+    }
+
+    // Pointer events stop arriving when the pointer holds still, so the sound
+    // has to fade on its own.
+    function watchDrag(): void {
+        if (!drag || !drag.moved) return;
+        if (now() - drag.time > STILL_AFTER_MS) {
+            drag.speed = drag.speed < 10 ? 0 : drag.speed * 0.5;
+            slideVoice()?.move(drag.speed);
+        }
+    }
+
+    function stopDrag(): void {
+        if (drag) clearInterval(drag.timer);
+        drag = null;
+        view?.removeEventListener('pointermove', onDragMove);
+        view?.removeEventListener('pointerup', onDragEnd);
+        view?.removeEventListener('pointercancel', onDragEnd);
+    }
+
+    function onDragEnd(): void {
+        stopDrag();
+        stopSlide();
+    }
+
+    // Pressing the button is the first chance browsers give us to start audio,
+    // so recorded sounds are decoded then and are ready by the time of the click.
+    function onPress(event: Event): void {
+        if (detached) return;
+        if (current.sound && typeof current.sound === 'object') warmSound(current.sound);
+        if (!current.slideSound) return;
+        warmSound(current.slideSound);
+        const e = event as MouseEvent;
+        if (e.button !== undefined && e.button > 0) return; // only the primary button drags
+        stopDrag();
+        if (!view) return;
+        drag = {
+            startX: e.clientX,
+            startY: e.clientY,
+            x: e.clientX,
+            y: e.clientY,
+            time: now(),
+            speed: 0,
+            moved: false,
+            timer: setInterval(watchDrag, WATCH_EVERY_MS),
+        };
+        view.addEventListener('pointermove', onDragMove);
+        view.addEventListener('pointerup', onDragEnd);
+        view.addEventListener('pointercancel', onDragEnd);
+    }
+
+    // Recorded sounds start downloading as soon as they are configured.
+    function preload(): void {
+        if (current.sound && typeof current.sound === 'object') preloadSound(current.sound);
+        if (current.slideSound) preloadSound(current.slideSound);
+    }
+
     function runContrast(): Promise<void> {
         const mine = ++token;
         pending = resolveBackgroundContrast(el, {
@@ -237,17 +379,32 @@ export function attach(
                 }
             }
             current = merged as GlassConfig;
+            if (!current.slideSound) {
+                stopDrag();
+                stopSlide();
+            }
+            preload();
             applyStyles();
             return runContrast();
         },
         refresh() {
             return detached ? Promise.resolve() : runContrast();
         },
+        slide(speed) {
+            if (detached) return;
+            slideVoice()?.move(speed);
+        },
+        endSlide() {
+            stopSlide();
+        },
         detach() {
             if (detached) return;
             detached = true;
             token++;
+            stopDrag();
+            stopSlide();
             el.removeEventListener('click', onClick);
+            el.removeEventListener('pointerdown', onPress);
             for (const name of MANAGED_PROPS) setProp(name, null);
             for (const name of MANAGED_ATTRS) restoreAttr(name);
             if (!hadClass) el.classList.remove('glass');
@@ -257,6 +414,8 @@ export function attach(
 
     el.classList.add('glass');
     el.addEventListener('click', onClick);
+    el.addEventListener('pointerdown', onPress);
+    preload();
     applyStyles();
     registry.set(el, handle);
     runContrast();
