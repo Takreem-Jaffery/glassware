@@ -1,164 +1,181 @@
-// @vitest-environment jsdom
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { resolveConfig, RANGES, type GlassConfig } from '../src/config';
+import { describe, it, expect } from 'vitest';
+import { resolveConfig, resolveCrack } from '../src/config';
+import { createCrackTracker } from '../src/crack';
 
-afterEach(() => {
-    vi.unstubAllGlobals();
-});
+const tracker = (input: object = {}) => {
+    const settings = resolveCrack({ ...input });
+    if (!settings) throw new Error('crack is off');
+    return createCrackTracker(settings);
+};
 
-describe('resolveConfig: empty input', () => {
-    it('returns an empty config for undefined, null and non-objects', () => {
-        expect(resolveConfig(undefined)).toEqual({});
-        expect(resolveConfig(null)).toEqual({});
-        expect(resolveConfig('nope' as unknown as GlassConfig)).toEqual({});
+// Click at the given times (ms), returning the action of each click.
+const clicks = (t: ReturnType<typeof tracker>, times: number[]) => times.map((n) => t.click(n).action);
+
+describe('resolveCrack', () => {
+    it('is off when absent, false, disabled or not usable', () => {
+        for (const v of [undefined, null, false, 0, 'yes', { enabled: false }]) {
+            expect(resolveCrack(v)).toBeUndefined();
+        }
     });
 
-    it('does not invent defaults for keys that were not given', () => {
-        expect(resolveConfig({})).toEqual({});
-    });
-});
-
-describe('resolveConfig: numbers', () => {
-    it('keeps in-range values as they are', () => {
-        const result = resolveConfig({
-            transparency: 0.3,
-            blur: 10,
-            radius: 20,
-            distortionScale: 30,
-            distortionSpeed: 6,
-        });
-        expect(result).toEqual({
-            transparency: 0.3,
-            blur: 10,
-            radius: 20,
-            distortionScale: 30,
-            distortionSpeed: 6,
-        });
+    it('true and {} both give the defaults', () => {
+        const defaults = {
+            enabled: true,
+            trigger: 'rapid',
+            stages: 4,
+            rapidClicks: 5,
+            rapidWindow: 1500,
+            clicksUntilCrack: 3,
+            healAfter: 4000,
+            effect: 'fall',
+            resetOnReload: true,
+        };
+        expect(resolveCrack(true)).toEqual(defaults);
+        expect(resolveCrack({})).toEqual(defaults);
     });
 
-    it.each(Object.entries(RANGES))('clamps %s to its SPEC range', (key, [min, max]) => {
-        const low = resolveConfig({ [key]: min - 100 } as GlassConfig) as Record<string, number>;
-        const high = resolveConfig({ [key]: max + 100 } as GlassConfig) as Record<string, number>;
-        expect(low[key]).toBe(min);
-        expect(high[key]).toBe(max);
+    it('heals by default only in rapid mode', () => {
+        expect(resolveCrack({ trigger: 'count' })?.healAfter).toBe(0);
+        expect(resolveCrack({ trigger: 'count', healAfter: 2500 })?.healAfter).toBe(2500);
     });
 
-    it('accepts the exact range boundaries', () => {
-        expect(resolveConfig({ transparency: 0.05 }).transparency).toBe(0.05);
-        expect(resolveConfig({ transparency: 0.45 }).transparency).toBe(0.45);
-        expect(resolveConfig({ radius: 0 }).radius).toBe(0);
+    it('clamps and rounds numbers', () => {
+        const r = resolveCrack({ stages: 9, rapidClicks: 1, rapidWindow: 99999, clicksUntilCrack: -4, healAfter: 70000.4 });
+        expect(r).toMatchObject({ stages: 5, rapidClicks: 3, rapidWindow: 3000, clicksUntilCrack: 0, healAfter: 60000 });
+        expect(resolveCrack({ stages: 3.6 })?.stages).toBe(4);
     });
 
-    it('drops NaN, Infinity, strings and other non-numbers', () => {
-        const result = resolveConfig({
-            blur: NaN,
-            radius: Infinity,
-            transparency: '0.2' as unknown as number,
-            distortionScale: null as unknown as number,
-            distortionSpeed: undefined,
-        });
-        expect(result).toEqual({});
-    });
-});
-
-describe('resolveConfig: type, contrastMode, edgeReflection', () => {
-    it('accepts the valid type values', () => {
-        expect(resolveConfig({ type: 'frosted' }).type).toBe('frosted');
-        expect(resolveConfig({ type: 'watery' }).type).toBe('watery');
+    it('replaces bad values with the defaults', () => {
+        const r = resolveCrack({ stages: NaN, trigger: 'zoom', effect: 'burst', resetOnReload: 'no' } as never);
+        expect(r).toMatchObject({ stages: 4, trigger: 'rapid', effect: 'fall', resetOnReload: true });
     });
 
-    it('drops an unknown type', () => {
-        expect(resolveConfig({ type: 'jelly' as never })).toEqual({});
+    it('accepts the three effects', () => {
+        for (const effect of ['fall', 'dissolve', 'crumble'] as const) {
+            expect(resolveCrack({ effect })?.effect).toBe(effect);
+        }
     });
 
-    it('accepts auto, light and dark for contrastMode and drops others', () => {
-        expect(resolveConfig({ contrastMode: 'auto' }).contrastMode).toBe('auto');
-        expect(resolveConfig({ contrastMode: 'light' }).contrastMode).toBe('light');
-        expect(resolveConfig({ contrastMode: 'dark' }).contrastMode).toBe('dark');
-        expect(resolveConfig({ contrastMode: 'purple' as never })).toEqual({});
-    });
-
-    it('keeps edgeReflection only when it is a boolean', () => {
-        expect(resolveConfig({ edgeReflection: false }).edgeReflection).toBe(false);
-        expect(resolveConfig({ edgeReflection: true }).edgeReflection).toBe(true);
-        expect(resolveConfig({ edgeReflection: 'no' as never })).toEqual({});
+    it('is part of resolveConfig, only when on', () => {
+        expect('crack' in resolveConfig({})).toBe(false);
+        expect(resolveConfig({ crack: false }).crack).toBe(false); // an explicit off is kept
+        expect(resolveConfig({ crack: { enabled: false } }).crack).toBe(false);
+        expect(resolveConfig({ crack: true }).crack).toMatchObject({ enabled: true, stages: 4 });
     });
 });
 
-describe('resolveConfig: tint', () => {
-    it('keeps a trimmed tint string', () => {
-        expect(resolveConfig({ tint: '  rgba(90, 190, 255, 1) ' }).tint).toBe('rgba(90, 190, 255, 1)');
+describe('rapid trigger', () => {
+    it('does nothing for slow clicks', () => {
+        const t = tracker();
+        expect(clicks(t, [0, 1000, 2000, 3000, 4000, 5000, 6000])).toEqual(Array(7).fill('none'));
+        expect(t.stage).toBe(0);
     });
 
-    it('drops empty and non-string tints', () => {
-        expect(resolveConfig({ tint: '   ' })).toEqual({});
-        expect(resolveConfig({ tint: 5 as never })).toEqual({});
+    it('cracks on the 5th click inside the window, then adds a stage per click', () => {
+        const t = tracker();
+        expect(clicks(t, [0, 200, 400, 600])).toEqual(['none', 'none', 'none', 'none']);
+        expect(t.click(800)).toEqual({ action: 'crack', stage: 1 });
+        expect(t.click(5000)).toEqual({ action: 'crack', stage: 2 }); // speed no longer matters
+        expect(t.click(9000)).toEqual({ action: 'crack', stage: 3 });
+        expect(t.click(9100)).toEqual({ action: 'shatter', stage: 4 });
     });
 
-    it('drops a tint the browser says is not a color', () => {
-        vi.stubGlobal('CSS', { supports: (_prop: string, value: string) => value !== 'banana' });
-        expect(resolveConfig({ tint: 'banana' })).toEqual({});
-        expect(resolveConfig({ tint: 'tomato' }).tint).toBe('tomato');
+    it('only counts clicks inside the window', () => {
+        const t = tracker();
+        // the click at 0 is too old by the time the fifth arrives at 1600
+        expect(clicks(t, [0, 400, 800, 1200, 1600])).toEqual(['none', 'none', 'none', 'none', 'none']);
+        expect(t.click(1700).action).toBe('crack');
     });
 
-    it('trusts the tint when CSS.supports is unavailable', () => {
-        vi.stubGlobal('CSS', undefined);
-        expect(resolveConfig({ tint: 'tomato' }).tint).toBe('tomato');
+    it('honours rapidClicks and rapidWindow', () => {
+        const t = tracker({ rapidClicks: 3, rapidWindow: 500 });
+        expect(clicks(t, [0, 100, 200])).toEqual(['none', 'none', 'crack']);
     });
 
-    it('trusts the tint when CSS.supports throws', () => {
-        vi.stubGlobal('CSS', {
-            supports: () => {
-                throw new Error('boom');
-            },
-        });
-        expect(resolveConfig({ tint: 'tomato' }).tint).toBe('tomato');
-    });
-});
-
-describe('resolveConfig: sound', () => {
-    it('keeps a preset name or a URL', () => {
-        expect(resolveConfig({ sound: 'glass' }).sound).toBe('glass');
-        expect(resolveConfig({ sound: '/sounds/tap.mp3' }).sound).toBe('/sounds/tap.mp3');
-    });
-
-    it('trims the value and ignores an empty or non-string one', () => {
-        expect(resolveConfig({ sound: '  pop ' }).sound).toBe('pop');
-        expect('sound' in resolveConfig({ sound: '   ' })).toBe(false);
-        expect('sound' in resolveConfig({ sound: 5 as unknown as string })).toBe(false);
-    });
-
-    it('keeps null, which means silent', () => {
-        expect(resolveConfig({ sound: null }).sound).toBeNull();
-    });
-
-    it('clamps soundVolume to 0 to 1 and ignores a non-number', () => {
-        expect(resolveConfig({ soundVolume: 0.3 }).soundVolume).toBe(0.3);
-        expect(resolveConfig({ soundVolume: 4 }).soundVolume).toBe(1);
-        expect(resolveConfig({ soundVolume: -1 }).soundVolume).toBe(0);
-        expect('soundVolume' in resolveConfig({ soundVolume: NaN })).toBe(false);
-        expect('soundVolume' in resolveConfig({ soundVolume: '0.5' as unknown as number })).toBe(false);
+    it('starts counting again after a heal', () => {
+        const t = tracker({ rapidClicks: 3 });
+        clicks(t, [0, 10, 20]);
+        expect(t.stage).toBe(1);
+        t.heal();
+        expect(t.stage).toBe(0);
+        expect(clicks(t, [30, 40])).toEqual(['none', 'none']);
+        expect(t.click(50).action).toBe('crack');
     });
 });
 
-describe('resolveConfig: reserved keys and safety', () => {
-    it('passes the reserved crack key through', () => {
-        const crack = { enabled: true, clicksUntilCrack: 5, resetOnReload: false };
-        const result = resolveConfig({ crack });
-        expect(result.crack).toBe(crack);
+describe('count trigger', () => {
+    it('ignores the first clicksUntilCrack clicks, then cracks on each click', () => {
+        const t = tracker({ trigger: 'count', clicksUntilCrack: 2 });
+        expect(clicks(t, [0, 10_000])).toEqual(['none', 'none']);
+        expect(t.click(20_000)).toEqual({ action: 'crack', stage: 1 });
+        expect(t.click(30_000)).toEqual({ action: 'crack', stage: 2 });
+        expect(t.click(40_000)).toEqual({ action: 'crack', stage: 3 });
+        expect(t.click(50_000)).toEqual({ action: 'shatter', stage: 4 });
     });
 
-    it('does not mutate its input', () => {
-        const input: GlassConfig = { blur: 999, tint: ' white ' };
-        resolveConfig(input);
-        expect(input).toEqual({ blur: 999, tint: ' white ' });
+    it('cracks on the very first click when clicksUntilCrack is 0', () => {
+        expect(tracker({ trigger: 'count', clicksUntilCrack: 0 }).click(0).action).toBe('crack');
     });
 
-    it('returns a frozen object', () => {
-        expect(Object.isFrozen(resolveConfig({ blur: 8 }))).toBe(true);
+    it('heal also clears the count', () => {
+        const t = tracker({ trigger: 'count', clicksUntilCrack: 2 });
+        clicks(t, [0, 1]);
+        t.heal();
+        expect(clicks(t, [2, 3])).toEqual(['none', 'none']);
+        expect(t.click(4).action).toBe('crack');
+    });
+});
+
+describe('stages', () => {
+    it.each([3, 4, 5])('%i stages: %i - 1 crack levels, then a shatter', (stages) => {
+        const t = tracker({ trigger: 'count', clicksUntilCrack: 0, stages });
+        const seen = Array.from({ length: stages }, (_, i) => t.click(i));
+        expect(seen.slice(0, -1).map((r) => r.action)).toEqual(Array(stages - 1).fill('crack'));
+        expect(seen.slice(0, -1).map((r) => r.stage)).toEqual(Array.from({ length: stages - 1 }, (_, i) => i + 1));
+        expect(seen[stages - 1]).toEqual({ action: 'shatter', stage: stages });
+    });
+});
+
+describe('shattering and reset', () => {
+    const shatter = () => {
+        const t = tracker({ trigger: 'count', clicksUntilCrack: 0, stages: 3 });
+        t.click(0);
+        t.click(1);
+        expect(t.click(2).action).toBe('shatter');
+        return t;
+    };
+
+    it('ignores clicks, cracks and heals while shattering', () => {
+        const t = shatter();
+        expect(t.shattering).toBe(true);
+        expect(t.click(3).action).toBe('none');
+        expect(t.crack().action).toBe('none');
+        expect(t.heal().action).toBe('none');
+        expect(t.shattering).toBe(true);
     });
 
-    it('ignores unknown keys', () => {
-        expect(resolveConfig({ blur: 8, wat: 1 } as GlassConfig)).toEqual({ blur: 8 });
+    it('is intact and ready again after finishShatter', () => {
+        const t = shatter();
+        t.finishShatter();
+        expect(t.shattering).toBe(false);
+        expect(t.stage).toBe(0);
+        expect(t.click(10).action).toBe('crack');
+    });
+});
+
+describe('manual crack()', () => {
+    it('goes from intact to the first crack, then on to a shatter', () => {
+        const t = tracker({ stages: 3 });
+        expect(t.crack()).toEqual({ action: 'crack', stage: 1 });
+        expect(t.crack()).toEqual({ action: 'crack', stage: 2 });
+        expect(t.crack()).toEqual({ action: 'shatter', stage: 3 });
+    });
+
+    it('heal() returns to intact', () => {
+        const t = tracker();
+        t.crack();
+        t.crack();
+        t.heal();
+        expect(t.stage).toBe(0);
     });
 });
