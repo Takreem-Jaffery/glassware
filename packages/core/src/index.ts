@@ -1,4 +1,11 @@
-import { resolveConfig, type GlassConfig, type ResolvedConfig } from './config';
+import {
+    resolveConfig,
+    resolveCrack,
+    type GlassConfig,
+    type ResolvedConfig,
+    type ShatterEffect,
+} from './config';
+import { createCrackTracker, type CrackResult, type CrackTracker } from './crack';
 import {
     resolveContrast as resolveBackgroundContrast,
     type BackgroundMeasure,
@@ -20,8 +27,14 @@ import {
     supportsWateryGlass,
 } from './watery';
 
-export { resolveConfig, RANGES, TAP_RANGES } from './config';
+export { resolveConfig, resolveCrack, RANGES, TAP_RANGES, CRACK_RANGES } from './config';
+export { createCrackTracker } from './crack';
+export type { CrackTracker, CrackResult, CrackAction } from './crack';
 export type {
+    CrackConfig,
+    CrackTrigger,
+    ResolvedCrack,
+    ShatterEffect,
     GlassConfig,
     GlassType,
     ResolvedConfig,
@@ -52,7 +65,25 @@ export {
 } from './sound';
 export type { SoundPreset, SlideVoice } from './sound';
 
+// What a crack, a shatter or a heal looks like to your callbacks.
+export interface CrackInfo {
+    // The crack level now showing (1 to stages - 1). For a shatter it is
+    // `stages`; for a heal it is 0.
+    stage: number;
+    stages: number;
+    // Where the glass was hit, in pixels from its top-left corner. The middle
+    // for a keyboard click or a manual crack().
+    x: number;
+    y: number;
+    effect: ShatterEffect;
+}
+
 export interface AttachOptions {
+    // Crackable glass (config `crack`). Called each time the glass cracks one
+    // more stage, when it shatters, and when it heals back to intact.
+    onCrack?: (info: CrackInfo) => void;
+    onShatter?: (info: CrackInfo) => void;
+    onHeal?: (info: CrackInfo) => void;
     // Replaces the canvas image reader, e.g. to read through your own
     // CORS-enabled proxy. Must resolve RGBA pixel data, or null on failure.
     readPixels?: PixelReader;
@@ -88,6 +119,14 @@ export interface GlassHandle {
     // code. Does nothing when slideSound is not set.
     slide(speed: number): void;
     endSlide(): void;
+    // Crackable glass. The crack level now showing: 0 is intact. Always 0 when
+    // `crack` is not set.
+    readonly crackStage: number;
+    // Add one crack stage by hand (the last one shatters the glass), or heal
+    // the glass right away. Both do nothing when `crack` is not set or while
+    // the glass is shattering.
+    crack(): void;
+    heal(): void;
     // Remove everything attach() added and restore what was there before.
     // Also stops the click and slide sounds.
     detach(): void;
@@ -106,7 +145,7 @@ const MANAGED_PROPS = [
     '--glass-text-color',
 ] as const;
 
-const MANAGED_ATTRS = ['data-glass-type', 'data-glass-edge'] as const;
+const MANAGED_ATTRS = ['data-glass-type', 'data-glass-edge', 'data-glass-crack'] as const;
 
 const registry = new WeakMap<Element, GlassHandle>();
 
@@ -219,9 +258,129 @@ export function attach(
 
     // A click, including one from the keyboard or a tap, plays the configured
     // sound. A disabled button never receives the click, so it stays silent.
-    function onClick(): void {
+    function onClick(event: Event): void {
         if (detached) return;
         if (current.sound) playSound(current.sound, current.soundVolume);
+        crackFromClick(event as MouseEvent);
+    }
+
+    // ---- Crackable glass ----
+    // Cracking is cosmetic: it never stops the element's own click, and it
+    // needs no listener of its own beyond onClick and onPress.
+    let crackSettings = resolveCrack(current.crack);
+    let crackKey = JSON.stringify(crackSettings ?? null);
+    let tracker: CrackTracker | null = crackSettings ? createCrackTracker(crackSettings) : null;
+    let crackEpoch = 0; // bumped when the tracker is replaced, so a late shatter ignores itself
+    let healTimer: ReturnType<typeof setTimeout> | undefined;
+    let pressed = false;
+    let pressX = 0;
+    let pressY = 0;
+
+    function crackInfo(stage: number, point?: { x: number; y: number }): CrackInfo {
+        const rect = el.getBoundingClientRect();
+        return {
+            stage,
+            stages: crackSettings?.stages ?? 0,
+            x: point ? point.x : rect.width / 2,
+            y: point ? point.y : rect.height / 2,
+            effect: crackSettings?.effect ?? 'fall',
+        };
+    }
+
+    // A throwing callback must not break the click or the cracking.
+    function tell(callback: ((info: CrackInfo) => void) | undefined, info: CrackInfo): void {
+        try {
+            callback?.(info);
+        } catch {
+            // the developer's callback is their own problem
+        }
+    }
+
+    function isDisabled(): boolean {
+        return (el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true';
+    }
+
+    function clearHeal(): void {
+        if (healTimer !== undefined) clearTimeout(healTimer);
+        healTimer = undefined;
+    }
+
+    function armHeal(): void {
+        clearHeal();
+        const after = crackSettings?.healAfter ?? 0;
+        if (after > 0) healTimer = setTimeout(healNow, after);
+    }
+
+    function healNow(): void {
+        healTimer = undefined;
+        if (!tracker || tracker.shattering) return;
+        const was = tracker.stage;
+        tracker.heal();
+        if (was > 0) {
+            setAttr('data-glass-crack', null);
+            tell(options.onHeal, crackInfo(0));
+        }
+    }
+
+    // The shatter animation lives in the next piece; until then the glass is
+    // intact again as soon as the shatter is announced.
+    function playShatter(): Promise<void> {
+        return Promise.resolve();
+    }
+
+    function applyCrack(result: CrackResult, point?: { x: number; y: number }): void {
+        if (result.action === 'none') {
+            armHeal(); // idle time also forgets half-counted clicks
+            return;
+        }
+        const info = crackInfo(result.stage, point);
+        if (result.action === 'crack') {
+            setAttr('data-glass-crack', String(result.stage));
+            armHeal();
+            tell(options.onCrack, info);
+            return;
+        }
+        clearHeal();
+        setAttr('data-glass-crack', 'shatter');
+        tell(options.onShatter, info);
+        const epoch = crackEpoch;
+        void playShatter().then(() => {
+            if (detached || epoch !== crackEpoch || !tracker) return;
+            tracker.finishShatter();
+            setAttr('data-glass-crack', null);
+        });
+    }
+
+    function crackFromClick(e: MouseEvent): void {
+        if (!tracker || isDisabled()) return;
+        // A click that ends a drag (detail 0 is the keyboard or a script) is not a click.
+        const dragged =
+            e.detail > 0 && pressed && Math.hypot(e.clientX - pressX, e.clientY - pressY) >= DRAG_START_DISTANCE;
+        pressed = false;
+        if (dragged) return;
+        let point: { x: number; y: number } | undefined;
+        if (e.detail > 0) {
+            const rect = el.getBoundingClientRect();
+            point = {
+                x: Math.min(rect.width, Math.max(0, e.clientX - rect.left)),
+                y: Math.min(rect.height, Math.max(0, e.clientY - rect.top)),
+            };
+        }
+        applyCrack(tracker.click(now()), point);
+    }
+
+    // Called when the config changes: a different crack setting starts over
+    // with intact glass.
+    function configureCrack(): void {
+        const next = resolveCrack(current.crack);
+        const key = JSON.stringify(next ?? null);
+        if (key === crackKey) return;
+        crackKey = key;
+        crackSettings = next;
+        crackEpoch++;
+        clearHeal();
+        tracker = next ? createCrackTracker(next) : null;
+        setAttr('data-glass-crack', null);
     }
 
     // ---- Slide sound ----
@@ -308,6 +467,10 @@ export function attach(
     // so recorded sounds are decoded then and are ready by the time of the click.
     function onPress(event: Event): void {
         if (detached) return;
+        const press = event as MouseEvent;
+        pressed = true;
+        pressX = press.clientX;
+        pressY = press.clientY;
         if (current.sound && typeof current.sound === 'object') warmSound(current.sound);
         if (!current.slideSound) return;
         warmSound(current.slideSound);
@@ -385,6 +548,7 @@ export function attach(
             }
             preload();
             applyStyles();
+            configureCrack();
             return runContrast();
         },
         refresh() {
@@ -397,12 +561,25 @@ export function attach(
         endSlide() {
             stopSlide();
         },
+        get crackStage() {
+            return tracker ? tracker.stage : 0;
+        },
+        crack() {
+            if (detached || !tracker || tracker.shattering) return;
+            applyCrack(tracker.crack());
+        },
+        heal() {
+            if (detached) return;
+            healNow();
+        },
         detach() {
             if (detached) return;
             detached = true;
             token++;
             stopDrag();
             stopSlide();
+            crackEpoch++;
+            clearHeal();
             el.removeEventListener('click', onClick);
             el.removeEventListener('pointerdown', onPress);
             for (const name of MANAGED_PROPS) setProp(name, null);
