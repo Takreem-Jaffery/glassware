@@ -265,3 +265,9 @@ button.plain:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .upload-row { display: flex; margin-top: 8px; }
 .note { min-height: 1.2em; margin: 6px 0 0; font-size: 0.75rem; color: var(--panel-muted); overflow-wrap: anywhere; }
 .note.error { color: #ff9b9b; }
+
+/* ---------- Crack controls ---------- */
+
+.panel select:disabled { opacity: 0.35; }
+button.plain:disabled { opacity: 0.35; cursor: not-allowed; }
+button.plain:disabled:hover { background: #1a1f31; }

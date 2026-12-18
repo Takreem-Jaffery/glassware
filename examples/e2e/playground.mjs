@@ -428,6 +428,126 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
     await context.close();
 }
 
+// ---------------------------------------------------------------------------
+// 8. Crackable glass
+// ---------------------------------------------------------------------------
+{
+    // Normal motion, so the pieces really are made and flown.
+    const { page, context, errors } = await newPage({ width: 1280, height: 800 });
+    const attr = () => page.getAttribute('#live', 'data-glass-crack');
+    const layers = () => page.evaluate(() => document.querySelectorAll('#live .glass-crack, #live .glass-shards, #live .glass-pane').length);
+    const waitFor = (fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+    const clickFast = async (n) => { for (let i = 0; i < n; i++) await page.click('#live'); };
+    const setSelect = (id, value) => page.selectOption(id, value);
+    const setRange = async (id, value) => {
+        await page.fill(id, String(value));
+        await page.locator(id).dispatchEvent('input');
+    };
+
+    check('cracking is off at first: many fast clicks change nothing', (await clickFast(8), await attr()) === null);
+    check('the crack controls are disabled while it is off',
+        (await page.locator('#crackEffect').isDisabled()) && (await page.locator('#crackNow').isDisabled()));
+
+    // Rapid trigger
+    await setSelect('#crackMode', 'rapid');
+    check('the crack controls are enabled once it is on', await page.locator('#crackEffect').isEnabled());
+    check('the clicks-before-crack slider is only for the count trigger', await page.locator('#crackUntil').isDisabled());
+    check('the snippet shows crack: true for the defaults', (await page.textContent('#snippet')).includes('crack: true'), await page.textContent('#snippet'));
+    await clickFast(4);
+    check('four fast clicks do not crack it', (await attr()) === null);
+    await clickFast(1);
+    check('the fifth fast click cracks it', (await attr()) === '1', String(await attr()));
+    check('the cracks are drawn', (await page.locator('#live .glass-crack svg path').count()) > 5);
+    check('the note says which stage', /stage 1 of 3/.test((await page.textContent('#crack-note')) ?? ''), await page.textContent('#crack-note'));
+    await clickFast(1);
+    check('each click after that cracks it more', (await attr()) === '2', String(await attr()));
+
+    // Shatter, then the glass is whole again
+    await clickFast(2);
+    check('the last click shatters it', await waitFor(() => document.getElementById('live').getAttribute('data-glass-crack') === 'shatter', null, 1500), String(await attr()));
+    check('the pieces are made', await waitFor(() => document.querySelectorAll('#live .glass-shard').length > 5, null, 1500));
+    check('the note says it shattered', /Shattered/.test((await page.textContent('#crack-note')) ?? ''));
+    check('the glass comes back on its own', await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack')), String(await attr()));
+    check('no cracks, pieces or extra glass are left behind', (await layers()) === 0, `${await layers()} left`);
+
+    // Manual control: Crack once: with 4 stages, three cracks and then the shatter
+    await page.click('#crackNow');
+    check('Crack once cracks the glass', (await attr()) === '1', String(await attr()));
+    await page.click('#crackNow');
+    check('a second Crack once adds a stage', (await attr()) === '2', String(await attr()));
+    await page.click('#crackNow');
+    await page.click('#crackNow');
+    check('Crack once shatters it at the end', (await attr()) === 'shatter' || (await attr()) === null, String(await attr()));
+    await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'));
+
+    // Healing
+    await page.click('#crackNow');
+    check('Crack once cracks the glass', (await attr()) === '1');
+    await page.click('#healNow');
+    check('Heal puts it back', (await attr()) === null);
+    await setRange('#crackHeal', 1);
+    await page.click('#crackNow');
+    check('it heals by itself after the chosen time', await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'), null, 3500));
+    check('the healed cracks fade away and are removed', await waitFor(() => document.querySelectorAll('#live .glass-crack').length === 0, null, 3000));
+
+    // Count trigger
+    await setSelect('#crackMode', 'count');
+    check('the clicks-before-crack slider is enabled for the count trigger', await page.locator('#crackUntil').isEnabled());
+    await setRange('#crackUntil', 2);
+    await clickFast(2);
+    check('the first clicks do nothing', (await attr()) === null);
+    await clickFast(1);
+    check('the next click cracks it', (await attr()) === '1', String(await attr()));
+    check('the snippet shows the count settings',
+        /trigger: 'count'/.test(await page.textContent('#snippet')) && /clicksUntilCrack: 2/.test(await page.textContent('#snippet')), await page.textContent('#snippet'));
+
+    // Stages and effects
+    await setSelect('#crackMode', 'count');
+    await setRange('#crackUntil', 0);
+    await setRange('#crackStages', 3);
+    await clickFast(2);
+    check('with 3 stages the second click only cracks it', (await attr()) === '2', String(await attr()));
+    await clickFast(1);
+    check('with 3 stages it shatters on the third click', (await attr()) === 'shatter', String(await attr()));
+    await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'));
+
+    for (const effect of ['dissolve', 'crumble']) {
+        await setSelect('#crackEffect', effect);
+        await clickFast(3);
+        check(`${effect}: pieces appear and the glass comes back`,
+            (await waitFor(() => document.querySelectorAll('#live .glass-shard').length > 5, null, 1500)) &&
+            (await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'))) &&
+            (await layers()) === 0);
+        check(`${effect}: the snippet names it`, (await page.textContent('#snippet')).includes(`effect: '${effect}'`));
+    }
+
+    // Watery glass
+    await setSelect('#type', 'watery');
+    await setSelect('#crackEffect', 'fall');
+    await clickFast(3);
+    check('watery glass shatters and comes back', (await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'))) && (await layers()) === 0);
+    await setSelect('#type', 'frosted');
+
+    // A drag is not a click
+    await setSelect('#crackMode', 'count');
+    await setRange('#crackUntil', 0);
+    await setRange('#crackStages', 4);
+    const box = await page.locator('#live').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    check('dragging the button does not crack it', (await attr()) === null, String(await attr()));
+    await page.click('#live');
+    check('a click after a drag does', (await attr()) === '1', String(await attr()));
+
+    await page.click('#reset');
+    check('Reset turns cracking off', (await page.inputValue('#crackMode')) === '' && (await attr()) === null);
+    check('no errors with crackable glass', errors.length === 0, errors.join(' | '));
+    await context.close();
+}
+
 await browser.close();
 await server.close();
 

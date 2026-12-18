@@ -126,7 +126,40 @@
           <input id="soundVolume" type="range">
         </div>
         <p class="note sound-note">Choosing a click sound plays it. Click the glass button to hear it, and drag it to hear the drag sound: it gets louder the faster you drag.</p>
-
+        <div class="field">
+          <label for="crackMode">Crackable glass</label>
+          <select id="crackMode">
+            <option value="">Off</option>
+            <option value="rapid">Rapid clicks (5 fast clicks)</option>
+            <option value="count">Click count</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="crackEffect">Shatter effect</label>
+          <select id="crackEffect">
+            <option value="fall">Fall</option>
+            <option value="dissolve">Dissolve wave</option>
+            <option value="crumble">Crumble</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="crackStages">Stages <output id="crackStages-out"></output></label>
+          <input id="crackStages" type="range">
+        </div>
+        <div class="field">
+          <label for="crackUntil">Clicks before the first crack <output id="crackUntil-out"></output></label>
+          <input id="crackUntil" type="range">
+        </div>
+        <div class="field">
+          <label for="crackHeal">Heal after <output id="crackHeal-out"></output></label>
+          <input id="crackHeal" type="range">
+        </div>
+        <div class="actions">
+          <button id="crackNow" type="button" class="plain">Crack once</button>
+          <button id="healNow" type="button" class="plain">Heal</button>
+        </div>
+        <p class="note" id="crack-note" role="status"></p>
+        
         <div class="actions">
           <button id="reset" type="button" class="plain">Reset</button>
           <button id="copy" type="button" class="plain">Copy code</button>
