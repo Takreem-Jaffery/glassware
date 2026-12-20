@@ -28,6 +28,7 @@ describe('resolveCrack', () => {
             clicksUntilCrack: 3,
             healAfter: 4000,
             effect: 'fall',
+            shatterSoundLength: 1,
             resetOnReload: true,
         };
         expect(resolveCrack(true)).toEqual(defaults);

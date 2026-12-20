@@ -1,11 +1,13 @@
 import {
     resolveConfig,
     resolveCrack,
+    type CrackSound,
     type GlassConfig,
     type ResolvedConfig,
     type ShatterEffect,
 } from './config';
 import { createCrackTracker, type CrackResult, type CrackTracker } from './crack';
+import { createCrackVisual, type CrackVisual } from './crack-visual';
 import {
     resolveContrast as resolveBackgroundContrast,
     type BackgroundMeasure,
@@ -13,7 +15,10 @@ import {
     type PixelReader,
 } from './sampling';
 import {
+    DEFAULT_SOUND_VOLUME,
     createSlideVoice,
+    playCrackStage,
+    playShatterSound,
     playSound,
     preloadSound,
     warmSound,
@@ -27,11 +32,12 @@ import {
     supportsWateryGlass,
 } from './watery';
 
-export { resolveConfig, resolveCrack, RANGES, TAP_RANGES, CRACK_RANGES } from './config';
+export { resolveConfig, resolveCrack, resolveCrackSound, RANGES, TAP_RANGES, CRACK_RANGES } from './config';
 export { createCrackTracker } from './crack';
 export type { CrackTracker, CrackResult, CrackAction } from './crack';
 export type {
     CrackConfig,
+    CrackSound,
     CrackTrigger,
     ResolvedCrack,
     ShatterEffect,
@@ -56,6 +62,9 @@ export {
     playSound,
     preloadSound,
     warmSound,
+    playCrackStage,
+    playShatterSound,
+    shatterSoundSeconds,
     createSlideVoice,
     slideLevel,
     SLIDE_FULL_SPEED,
@@ -260,8 +269,10 @@ export function attach(
     // sound. A disabled button never receives the click, so it stays silent.
     function onClick(event: Event): void {
         if (detached) return;
-        if (current.sound) playSound(current.sound, current.soundVolume);
-        crackFromClick(event as MouseEvent);
+        // A click that cracks or shatters plays the crack sounds instead of the click sound.
+        const action = crackFromClick(event as MouseEvent);
+        const cracked = action === 'crack' || action === 'shatter';
+        if (current.sound && !(cracked && current.crackSound)) playSound(current.sound, current.soundVolume);
     }
 
     // ---- Crackable glass ----
@@ -270,6 +281,9 @@ export function attach(
     let crackSettings = resolveCrack(current.crack);
     let crackKey = JSON.stringify(crackSettings ?? null);
     let tracker: CrackTracker | null = crackSettings ? createCrackTracker(crackSettings) : null;
+    const newVisual = (): CrackVisual | null =>
+        crackSettings ? createCrackVisual(el, { reducedMotion: () => prefersReducedMotion(doc) }) : null;
+    let visual: CrackVisual | null = newVisual();
     let crackEpoch = 0; // bumped when the tracker is replaced, so a late shatter ignores itself
     let healTimer: ReturnType<typeof setTimeout> | undefined;
     let pressed = false;
@@ -318,14 +332,14 @@ export function attach(
         tracker.heal();
         if (was > 0) {
             setAttr('data-glass-crack', null);
+            visual?.heal();
             tell(options.onHeal, crackInfo(0));
         }
     }
 
-    // The shatter animation lives in the next piece; until then the glass is
-    // intact again as soon as the shatter is announced.
-    function playShatter(): Promise<void> {
-        return Promise.resolve();
+    // Resolves when the glass is whole again.
+    function playShatter(info: CrackInfo): Promise<void> {
+        return visual ? visual.shatter(info.effect, info) : Promise.resolve();
     }
 
     function applyCrack(result: CrackResult, point?: { x: number; y: number }): void {
@@ -336,6 +350,10 @@ export function attach(
         const info = crackInfo(result.stage, point);
         if (result.action === 'crack') {
             setAttr('data-glass-crack', String(result.stage));
+            visual?.crack(result.stage, info.stages, info);
+            if (current.crackSound) {
+                playCrackStage(current.crackSound, result.stage, current.soundVolume ?? DEFAULT_SOUND_VOLUME);
+            }
             armHeal();
             tell(options.onCrack, info);
             return;
@@ -343,21 +361,30 @@ export function attach(
         clearHeal();
         setAttr('data-glass-crack', 'shatter');
         tell(options.onShatter, info);
+        if (current.crackSound) {
+            playShatterSound(
+                current.crackSound,
+                current.soundVolume ?? DEFAULT_SOUND_VOLUME,
+                info.effect,
+                crackSettings?.shatterSoundLength ?? 1,
+                prefersReducedMotion(doc)
+            );
+        }
         const epoch = crackEpoch;
-        void playShatter().then(() => {
+        void playShatter(info).then(() => {
             if (detached || epoch !== crackEpoch || !tracker) return;
             tracker.finishShatter();
             setAttr('data-glass-crack', null);
         });
     }
 
-    function crackFromClick(e: MouseEvent): void {
-        if (!tracker || isDisabled()) return;
+    function crackFromClick(e: MouseEvent): CrackResult['action'] | null {
+        if (!tracker || isDisabled()) return null;
         // A click that ends a drag (detail 0 is the keyboard or a script) is not a click.
         const dragged =
             e.detail > 0 && pressed && Math.hypot(e.clientX - pressX, e.clientY - pressY) >= DRAG_START_DISTANCE;
         pressed = false;
-        if (dragged) return;
+        if (dragged) return null;
         let point: { x: number; y: number } | undefined;
         if (e.detail > 0) {
             const rect = el.getBoundingClientRect();
@@ -366,7 +393,9 @@ export function attach(
                 y: Math.min(rect.height, Math.max(0, e.clientY - rect.top)),
             };
         }
-        applyCrack(tracker.click(now()), point);
+        const result = tracker.click(now());
+        applyCrack(result, point);
+        return result.action;
     }
 
     // Called when the config changes: a different crack setting starts over
@@ -379,7 +408,9 @@ export function attach(
         crackSettings = next;
         crackEpoch++;
         clearHeal();
+        visual?.reset();
         tracker = next ? createCrackTracker(next) : null;
+        visual = newVisual();
         setAttr('data-glass-crack', null);
     }
 
@@ -472,6 +503,7 @@ export function attach(
         pressX = press.clientX;
         pressY = press.clientY;
         if (current.sound && typeof current.sound === 'object') warmSound(current.sound);
+        if (current.crackSound && crackSettings) warmSound(current.crackSound);
         if (!current.slideSound) return;
         warmSound(current.slideSound);
         const e = event as MouseEvent;
@@ -497,6 +529,7 @@ export function attach(
     function preload(): void {
         if (current.sound && typeof current.sound === 'object') preloadSound(current.sound);
         if (current.slideSound) preloadSound(current.slideSound);
+        if (current.crackSound) preloadSound(current.crackSound);
     }
 
     function runContrast(): Promise<void> {
@@ -580,6 +613,7 @@ export function attach(
             stopSlide();
             crackEpoch++;
             clearHeal();
+            visual?.reset();
             el.removeEventListener('click', onClick);
             el.removeEventListener('pointerdown', onPress);
             for (const name of MANAGED_PROPS) setProp(name, null);

@@ -15,10 +15,14 @@
 import {
     DEFAULT_PITCH_VARIATION,
     DEFAULT_VOLUME_VARIATION,
+    resolveCrackSound,
     resolveSlideSound,
     resolveTapSound,
+    type CrackSound,
+    type ShatterEffect,
     type TapSound,
 } from './config';
+import { SHATTER_SECONDS } from './crack-visual';
 
 export const SOUND_PRESETS = ['click', 'tick', 'pop', 'glass'] as const;
 export type SoundPreset = (typeof SOUND_PRESETS)[number];
@@ -199,6 +203,10 @@ export function preloadSound(sound: unknown): void {
 
 // The audio files a recorded tap or a slide sound needs.
 function urlsOf(sound: unknown): string[] {
+    const crack = resolveCrackSound(sound);
+    if (crack) {
+        return [...crack.cracks, crack.shatter].flatMap((tap) => tap.layers.map((layer) => layer.url));
+    }
     const tap = resolveTapSound(sound);
     if (tap) return tap.layers.map((layer) => layer.url);
     if (sound && typeof sound === 'object') {
@@ -267,6 +275,222 @@ function playTap(tap: TapSound, volume: number): void {
             });
         })
         .catch(() => {});
+}
+
+// ---- Crack and shatter sounds ----------------------------------------
+
+// Play the sound for one crack stage (1 is the first). Stages past the last recorded
+// crack reuse the last one.
+export function playCrackStage(sound: CrackSound | null | undefined, stage: number, volume: number): void {
+    const level = clampVolume(volume);
+    if (level === 0) return;
+    try {
+        const resolved = resolveCrackSound(sound);
+        if (!resolved) return;
+        const index = Math.min(resolved.cracks.length, Math.max(1, Math.round(stage))) - 1;
+        playTap(resolved.cracks[index], level);
+    } catch {
+        // A broken audio system must never break the button.
+    }
+}
+
+// The shatter sound is shorter than the animation it goes with, so it is stretched: after
+// the recording itself has died down, small fragments of its own loud part carry on,
+// getting sparser and quieter until the last piece is gone.
+const SHATTER_STOP_EARLY = 0.03; // seconds; the sound ends just before the animation does
+const SHATTER_FADE_START = 0.25; // seconds; the fade begins here, as the pieces begin to go
+const SHATTER_MIN = 0.35; // seconds; never shorter than this
+const SHATTER_REDUCED = 0.4; // seconds; with reduced motion there are no pieces, so keep it brief
+const GRAIN_BELOW_PEAK = 24; // dB; fragments sit this far under the impact
+
+// How long the shatter sound lasts, in seconds.
+export function shatterSoundSeconds(effect: ShatterEffect, length: number, reducedMotion: boolean): number {
+    const fraction = typeof length === 'number' && Number.isFinite(length) ? Math.min(1, Math.max(0.2, length)) : 1;
+    const full = (SHATTER_SECONDS[effect] ?? SHATTER_SECONDS.fall) - SHATTER_STOP_EARLY;
+    const seconds = Math.max(SHATTER_MIN, full * fraction);
+    return reducedMotion ? Math.min(seconds, SHATTER_REDUCED) : seconds;
+}
+
+interface Loudness {
+    peak: number; // loudest 25 ms window (linear)
+    bodyStart: number; // seconds: just after the impact
+    bodyEnd: number; // seconds: where the recording is 30 dB under its peak
+    bodyRms: number;
+    quietAt: number; // seconds
+}
+
+const loudness = new WeakMap<AudioBuffer, Loudness>();
+
+function loudnessOf(buffer: AudioBuffer): Loudness | null {
+    const known = loudness.get(buffer);
+    if (known) return known;
+    if (typeof buffer.getChannelData !== 'function') return null;
+    const data = buffer.getChannelData(0);
+    const window = Math.max(1, Math.round(buffer.sampleRate * 0.025));
+    const rms: number[] = [];
+    for (let k = 0; k + window <= data.length; k += window) {
+        let sum = 0;
+        for (let i = k; i < k + window; i++) sum += data[i] * data[i];
+        rms.push(Math.sqrt(sum / window));
+    }
+    if (rms.length < 3) return null;
+    let peak = 0;
+    let at = 0;
+    rms.forEach((value, i) => {
+        if (value > peak) {
+            peak = value;
+            at = i;
+        }
+    });
+    if (peak <= 0) return null;
+    const floor = peak * Math.pow(10, -30 / 20);
+    let quiet = rms.length - 1;
+    for (let i = at; i < rms.length; i++) {
+        if (rms[i] < floor) {
+            quiet = i;
+            break;
+        }
+    }
+    const bodyStart = (at + 1) * 0.025;
+    const bodyEnd = Math.max(bodyStart + 0.1, Math.min(quiet * 0.025, buffer.duration - 0.05));
+    let sum = 0;
+    let count = 0;
+    for (let i = at + 1; i * 0.025 < bodyEnd && i < rms.length; i++) {
+        sum += rms[i] * rms[i];
+        count++;
+    }
+    const result = {
+        peak,
+        bodyStart,
+        bodyEnd,
+        bodyRms: Math.max(1e-4, Math.sqrt(sum / Math.max(1, count))),
+        quietAt: quiet * 0.025,
+    };
+    loudness.set(buffer, result);
+    return result;
+}
+
+export function playShatterSound(
+    sound: CrackSound | null | undefined,
+    volume: number,
+    effect: ShatterEffect,
+    length: number,
+    reducedMotion = false
+): void {
+    const level = clampVolume(volume);
+    if (level === 0) return;
+    try {
+        const resolved = resolveCrackSound(sound);
+        const ctx = getContext();
+        if (!resolved || !ctx) return;
+        resumeContext(ctx);
+        const tap = resolved.shatter;
+        const pitch = tap.pitchVariation ?? DEFAULT_PITCH_VARIATION;
+        const spread = tap.volumeVariation ?? DEFAULT_VOLUME_VARIATION;
+        const loads = tap.layers.map((layer) => loadBuffer(ctx, layer.url));
+        const shifts = tap.layers.map(() => ({
+            rate: 1 + randomSigned() * pitch,
+            decibels: randomSigned() * spread,
+        }));
+        const end = shatterSoundSeconds(effect, length, reducedMotion);
+        const fadeStart = Math.min(SHATTER_FADE_START, end * 0.5);
+
+        void Promise.all(loads)
+            .then((decoded) => {
+                if (ctx !== context) return;
+                const out = getBus(ctx);
+                const start = ctx.currentTime;
+                // One envelope for the whole shatter: full level, then down to nothing.
+                const envelope = ctx.createGain();
+                const steps = 48;
+                const curve = new Float32Array(steps);
+                for (let i = 0; i < steps; i++) curve[i] = Math.pow(1 - i / (steps - 1), 1.4);
+                envelope.gain.setValueAtTime(1, start + fadeStart);
+                envelope.gain.setValueCurveAtTime(curve, start + fadeStart, Math.max(0.05, end - fadeStart));
+                envelope.connect(out);
+
+                const stopAll: Array<() => void> = [];
+                tap.layers.forEach((layer, i) => {
+                    const buffer = decoded[i];
+                    if (!buffer) return;
+                    const source = ctx.createBufferSource();
+                    source.buffer = buffer;
+                    source.playbackRate.value = shifts[i].rate;
+                    const gain = ctx.createGain();
+                    const base = (layer.gain ?? 1) * level * Math.pow(10, shifts[i].decibels / 20);
+                    gain.gain.value = base;
+                    source.connect(gain);
+                    gain.connect(envelope);
+                    const startAt = start + (layer.delay ?? 0);
+                    source.start(startAt);
+                    source.stop(start + end + 0.05);
+                    stopAll.push(() => {
+                        try {
+                            source.disconnect();
+                            gain.disconnect();
+                        } catch {
+                            // ignore
+                        }
+                    });
+                    // The first layer carries the tail.
+                    if (i === 0) {
+                        addShatterTail(ctx, buffer, envelope, start, end, shifts[i].rate, base);
+                    }
+                    source.onended = () => stopAll.forEach((fn) => fn());
+                });
+            })
+            .catch(() => {});
+    } catch {
+        // A broken audio system must never break the button.
+    }
+}
+
+function addShatterTail(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    target: AudioNode,
+    start: number,
+    end: number,
+    rate: number,
+    base: number
+): void {
+    const profile = loudnessOf(buffer);
+    if (!profile) return;
+    const tailFrom = Math.max(0.2, Math.min(buffer.duration * 0.55, profile.quietAt / rate));
+    if (end <= tailFrom + 0.05) return;
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 7000;
+    lowpass.connect(target);
+    // Quiet enough to sit under the impact, loud enough to be heard, never more than 4x.
+    const makeup = Math.min(4, (profile.peak * Math.pow(10, -GRAIN_BELOW_PEAK / 20)) / profile.bodyRms);
+    let t = tailFrom;
+    while (t < end - 0.04) {
+        const progress = (t - tailFrom) / (end - tailFrom); // 0 at the start of the tail, 1 at the end
+        const length = 0.07 + Math.random() * 0.08;
+        const room = Math.max(0.02, profile.bodyEnd - profile.bodyStart - length);
+        const offset = profile.bodyStart + Math.random() * room;
+        const grain = ctx.createBufferSource();
+        grain.buffer = buffer;
+        grain.playbackRate.value = 1 + randomSigned() * 0.12;
+        const gain = ctx.createGain();
+        const peak = base * makeup * Math.pow(1 - progress, 1.2);
+        gain.gain.setValueAtTime(0, start + t);
+        gain.gain.linearRampToValueAtTime(peak, start + t + 0.02);
+        gain.gain.linearRampToValueAtTime(0, start + t + length);
+        grain.connect(gain);
+        gain.connect(lowpass);
+        grain.onended = () => {
+            try {
+                grain.disconnect();
+                gain.disconnect();
+            } catch {
+                // ignore
+            }
+        };
+        grain.start(start + t, offset, length + 0.02);
+        t += (0.05 + Math.random() * 0.05) * (1 + progress * 1.8); // sparser toward the end
+    }
 }
 
 // ---- Slide sound ------------------------------------------------------

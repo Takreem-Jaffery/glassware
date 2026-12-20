@@ -29,6 +29,15 @@ export interface SlideSound {
     gain?: number; // loudness, 0-4 (default 1)
 }
 
+// The sounds of crackable glass. `cracks` are played one per crack stage (stage 1 plays
+// the first, stage 2 the second, and so on; later stages reuse the last one). `shatter`
+// plays when the glass breaks and fades out with the flying pieces. Sound packs such as
+// @glassware/sounds-glass export these.
+export interface CrackSound {
+    cracks: TapSound[];
+    shatter: TapSound;
+}
+
 export type CrackTrigger = 'rapid' | 'count';
 export type ShatterEffect = 'fall' | 'dissolve' | 'crumble';
 
@@ -46,6 +55,9 @@ export interface CrackConfig {
     clicksUntilCrack?: number; // 0-20, default 3 (count trigger)
     healAfter?: number; // ms of no clicks before the cracks fade, 0-60000; 0 never heals. Default 4000 (rapid), 0 (count)
     effect?: ShatterEffect; // how the pieces leave: 'fall' (default), 'dissolve' or 'crumble'
+    // How much of the shatter animation the shatter sound lasts, 0.2-1 (default 1: until the
+    // last piece is gone). Lower it for a shorter sound that fades out sooner.
+    shatterSoundLength?: number;
     resetOnReload?: boolean; // accepted for forward compatibility; cracks always reset on reload for now
 }
 
@@ -78,6 +90,12 @@ export interface GlassConfig {
     // click shatters it. Off unless set. `true` turns it on with the defaults;
     // an object turns it on unless it says `enabled: false`.
     crack?: boolean | CrackConfig;
+
+    // Sounds for crackable glass: one per crack stage, and one for the shatter. A
+    // CrackSound from a sound pack. null or absent means the crack is silent. Uses
+    // soundVolume. When set, a click that cracks or shatters the glass plays these
+    // instead of the normal click sound.
+    crackSound?: CrackSound | null;
 }
 
 // A config that has been checked: every key that is present is valid and
@@ -108,6 +126,7 @@ export const CRACK_RANGES = {
     rapidWindow: [500, 3000],
     clicksUntilCrack: [0, 20],
     healAfter: [0, 60000],
+    shatterSoundLength: [0.2, 1],
 } as const;
 
 export const DEFAULT_PITCH_VARIATION = 0.03;
@@ -173,6 +192,21 @@ export function resolveSlideSound(input: unknown): SlideSound | undefined {
 // false, `enabled: false` or not an object/boolean); otherwise every setting
 // filled in, with numbers rounded and clamped and bad values replaced by the
 // defaults.
+// Check a CrackSound: it needs at least one usable crack and a usable shatter.
+export function resolveCrackSound(input: unknown): CrackSound | undefined {
+    if (!input || typeof input !== 'object') return undefined;
+    const raw = input as Partial<CrackSound>;
+    if (!Array.isArray(raw.cracks)) return undefined;
+    const cracks: TapSound[] = [];
+    for (const item of raw.cracks) {
+        const tap = resolveTapSound(item);
+        if (tap) cracks.push(tap);
+    }
+    const shatter = resolveTapSound(raw.shatter);
+    if (cracks.length === 0 || !shatter) return undefined;
+    return { cracks, shatter };
+}
+
 export function resolveCrack(input: unknown): ResolvedCrack | undefined {
     if (input === true) input = {};
     if (!input || typeof input !== 'object') return undefined;
@@ -197,6 +231,10 @@ export function resolveCrack(input: unknown): ResolvedCrack | undefined {
         clicksUntilCrack: int(raw.clicksUntilCrack, CRACK_RANGES.clicksUntilCrack, 3),
         healAfter: int(raw.healAfter, CRACK_RANGES.healAfter, trigger === 'rapid' ? 4000 : 0),
         effect,
+        shatterSoundLength:
+            typeof raw.shatterSoundLength === 'number' && Number.isFinite(raw.shatterSoundLength)
+                ? clamp(raw.shatterSoundLength, CRACK_RANGES.shatterSoundLength)
+                : 1,
         resetOnReload: typeof raw.resetOnReload === 'boolean' ? raw.resetOnReload : true,
     };
 }
@@ -262,6 +300,13 @@ export function resolveConfig(input: GlassConfig | null | undefined): ResolvedCo
     else if (input.slideSound !== undefined) {
         const slide = resolveSlideSound(input.slideSound);
         if (slide) out.slideSound = slide;
+    }
+
+    // crackSound: the sounds of cracking, or null for silent.
+    if (input.crackSound === null) out.crackSound = null;
+    else if (input.crackSound !== undefined) {
+        const crackSound = resolveCrackSound(input.crackSound);
+        if (crackSound) out.crackSound = crackSound;
     }
 
     // crack: off unless set; see resolveCrack. Kept as a full CrackConfig so
