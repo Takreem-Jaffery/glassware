@@ -122,3 +122,137 @@
     transform: none;
   }
 }
+/*
+ * Crackable glass (config `crack`). The cracks, the pieces and the returning
+ * glass are drawn by attach() as extra elements inside the glass element. They
+ * sit behind its text and ignore the pointer.
+ */
+
+/* Lets the extra layers sit behind the text but in front of the glass. */
+.glass[data-glass-crack] {
+  isolation: isolate;
+}
+
+/* While the glass is shattered, the element's own glass is switched off and
+   the pieces carry it instead. */
+.glass[data-glass-crack="shatter"] {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.glass-crack,
+.glass-shards {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--glass-radius);
+  pointer-events: none;
+}
+
+.glass-crack {
+  overflow: hidden;
+  transition: opacity 0.9s ease;
+}
+
+.glass-crack.is-fading {
+  opacity: 0;
+}
+
+.glass-crack.is-instant {
+  transition: none;
+}
+
+.glass-crack.is-instant path {
+  transition: none;
+}
+
+.glass-crack svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.55));
+}
+
+.glass-crack path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: butt;
+  transition: stroke-dasharray 0.34s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.glass-crack-lit path {
+  stroke: rgba(255, 255, 255, 0.95);
+  stroke-width: 1.1;
+}
+
+.glass-crack-shade path {
+  stroke: rgba(6, 10, 30, 0.5);
+  stroke-width: 2.4;
+  transform: translate(0.9px, 0.9px);
+}
+
+.glass-crack-flash {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 70%);
+  opacity: 0;
+}
+
+/* A full-size copy of the glass: one is clipped into each piece on a shatter,
+   and one fades in to bring the glass back. */
+.glass-pane,
+.glass-shard {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--glass-radius);
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.18);
+  background: color-mix(
+    in srgb,
+    var(--glass-tint) calc(var(--glass-transparency) * 100%),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: blur(var(--glass-blur));
+  box-shadow: var(--glass-edge-highlight), var(--glass-edge-shadow);
+}
+
+.glass[data-glass-edge="off"] .glass-pane,
+.glass[data-glass-edge="off"] .glass-shard {
+  box-shadow: none;
+}
+
+@supports (backdrop-filter: url(#x)) {
+  .glass[data-glass-type="watery"] .glass-pane,
+  .glass[data-glass-type="watery"] .glass-shard {
+    -webkit-backdrop-filter: blur(var(--glass-blur)) var(--glass-distortion-filter);
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-distortion-filter);
+  }
+}
+
+.glass-shard {
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+.glass-shard svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-crack path {
+    transition: none;
+  }
+}
