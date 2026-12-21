@@ -1,14 +1,36 @@
 // Recorded glass sounds for Glassware.
 //
 //   import { attach } from '@glassware/core';
-//   import { glass } from '@glassware/sounds-glass';
+//   import { glass, glassCrack } from '@glassware/sounds-glass';
 //
-//   attach(button, { sound: glass.tap, slideSound: glass.slide });
+//   attach(button, {
+//       sound: glass.tap,
+//       slideSound: glass.slide,
+//       crack: true,
+//       crackSound: glassCrack.crack,
+//   });
 //
 // The shapes below match the sound options in @glassware/core. They are
 // declared here too so this package has no dependency on it.
 
-import { DRAG_LOOP, TAP_DEEP, TAP_GLASS } from './audio';
+import {
+    CRACK_LOGANT_1,
+    CRACK_LOGANT_2,
+    CRACK_LOGANT_3,
+    CRACK_REAL_1,
+    CRACK_REAL_2,
+    CRACK_REAL_3,
+    CRACK_SYNTH_1,
+    CRACK_SYNTH_2,
+    CRACK_SYNTH_3,
+    DRAG_LOOP,
+    SHATTER_BLEND,
+    SHATTER_LOGANT,
+    SHATTER_SYNTH,
+    SHATTER_UNFA,
+    TAP_DEEP,
+    TAP_GLASS,
+} from './audio';
 
 // One recording inside a tap. `gain` is its loudness relative to the other
 // layers, `delay` is how many seconds after the click it starts.
@@ -34,10 +56,22 @@ export interface SlideSound {
     gain?: number;
 }
 
+// The sounds of crackable glass: one per crack stage (the last is reused for any
+// later stage) and one for the shatter, which fades out with the flying pieces.
+export interface CrackSound {
+    cracks: TapSound[];
+    shatter: TapSound;
+}
+
 export interface GlassSoundPack {
     name: string;
     tap: TapSound;
     slide: SlideSound;
+}
+
+export interface GlassCrackPack {
+    name: string;
+    crack: CrackSound;
 }
 
 export const glass: GlassSoundPack = {
@@ -57,6 +91,67 @@ export const glass: GlassSoundPack = {
         // Glass dragged across a hard surface, as a seamless loop.
         url: DRAG_LOOP,
         gain: 1,
+    },
+};
+
+// ---- Crackable glass --------------------------------------------------
+//
+// Four sets. Each recording is its own export, so a bundler keeps only the
+// sets you import. All of them add a little pitch and loudness variation to
+// every play, like the taps do.
+//
+//   glassCrack         real cracks, then a softened real shatter (the default)
+//   glassCrackBlend    the same cracks, with a shatter that has a glass scatter under it
+//   glassCrackSynth    synthesized cracks and a synthesized shatter
+//   glassCrackLogant   real cracks that open with the start of the shatter, then that shatter
+
+const VARIATION = { pitchVariation: 0.03, volumeVariation: 1.5 } as const;
+
+export const glassCrack: GlassCrackPack = {
+    name: 'glass-crack',
+    crack: {
+        cracks: [
+            { layers: [{ url: CRACK_REAL_1 }], ...VARIATION },
+            { layers: [{ url: CRACK_REAL_2 }], ...VARIATION },
+            { layers: [{ url: CRACK_REAL_3 }], ...VARIATION },
+        ],
+        shatter: { layers: [{ url: SHATTER_UNFA }], ...VARIATION },
+    },
+};
+
+export const glassCrackBlend: GlassCrackPack = {
+    name: 'glass-crack-blend',
+    crack: {
+        cracks: [
+            { layers: [{ url: CRACK_REAL_1 }], ...VARIATION },
+            { layers: [{ url: CRACK_REAL_2 }], ...VARIATION },
+            { layers: [{ url: CRACK_REAL_3 }], ...VARIATION },
+        ],
+        shatter: { layers: [{ url: SHATTER_BLEND }], ...VARIATION },
+    },
+};
+
+export const glassCrackSynth: GlassCrackPack = {
+    name: 'glass-crack-synth',
+    crack: {
+        cracks: [
+            { layers: [{ url: CRACK_SYNTH_1 }], ...VARIATION },
+            { layers: [{ url: CRACK_SYNTH_2 }], ...VARIATION },
+            { layers: [{ url: CRACK_SYNTH_3 }], ...VARIATION },
+        ],
+        shatter: { layers: [{ url: SHATTER_SYNTH }], ...VARIATION },
+    },
+};
+
+export const glassCrackLogant: GlassCrackPack = {
+    name: 'glass-crack-logant',
+    crack: {
+        cracks: [
+            { layers: [{ url: CRACK_LOGANT_1 }], ...VARIATION },
+            { layers: [{ url: CRACK_LOGANT_2 }], ...VARIATION },
+            { layers: [{ url: CRACK_LOGANT_3 }], ...VARIATION },
+        ],
+        shatter: { layers: [{ url: SHATTER_LOGANT }], ...VARIATION },
     },
 };
 
@@ -102,5 +197,45 @@ export const credits: Credit[] = [
         usedFor: 'The drag sound.',
         changes:
             'Took a steady stretch of the recording and crossfaded its ends into a seamless loop, converted to mono at 32 kHz.',
+    },
+    {
+        title: 'gt16.aif',
+        author: 'lsprice',
+        source: 'https://freesound.org/s/88915/',
+        license: 'CC BY 3.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+        usedFor: 'The crack sounds of the glassCrack and glassCrackBlend sets, and the crack that opens the glassCrackLogant cracks.',
+        changes:
+            'Trimmed to the crack, faded the end, normalized, made three copies at slightly different pitch and loudness (one per crack stage) and encoded as mono MP3.',
+    },
+    {
+        title: 'Glass Break',
+        author: 'unfa',
+        source: 'https://freesound.org/s/221528/',
+        license: 'CC0 1.0',
+        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+        usedFor: 'The shatter of the glassCrack and glassCrackBlend sets.',
+        changes:
+            'Cut out the break, softened the first moments of the impact and rolled off its harshest highs, faded the end, normalized and encoded as mono MP3. No credit is required, and it is given anyway.',
+    },
+    {
+        title: 'Glass Hit (34).wav',
+        author: 'JohanDeecke',
+        source: 'https://freesound.org/s/368341/',
+        license: 'CC BY 3.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+        usedFor: 'The glass scatter under the shatter of the glassCrackBlend set.',
+        changes:
+            'High-pass filtered at 100 Hz, faded the end, normalized, mixed quietly under the unfa shatter and encoded as mono MP3.',
+    },
+    {
+        title: 'glass shattering',
+        author: 'logant547',
+        source: 'https://freesound.org/s/837703/',
+        license: 'CC BY 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+        usedFor: 'The shatter of the glassCrackLogant set, and the first moments of each of its cracks.',
+        changes:
+            'Cut about one second (10.7 s to 11.7 s) out of the longer recording, high-pass filtered at 60 Hz, faded the end, normalized and encoded as mono MP3. The start of the shatter was also mixed into the three crack sounds.',
     },
 ];
