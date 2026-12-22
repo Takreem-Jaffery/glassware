@@ -548,6 +548,110 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
     await context.close();
 }
 
+// ---------------------------------------------------------------------------
+// 9. Crack sounds
+// ---------------------------------------------------------------------------
+{
+    const { page, context, errors } = await newPage({ width: 1280, height: 800 });
+    // A stand-in for Web Audio that counts what would be played, so the test is silent.
+    await page.evaluate(() => {
+        const a = (window.__audio = { started: 0, stopped: 0 });
+        const param = () => ({
+            value: 0,
+            setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, setValueCurveAtTime() {},
+        });
+        window.AudioContext = class {
+            currentTime = 0;
+            state = 'running';
+            destination = {};
+            decodeAudioData() { return Promise.resolve({ duration: 0.8 }); }
+            createBufferSource() {
+                return {
+                    buffer: null, loop: false, playbackRate: { value: 1 }, connect() {}, disconnect() {},
+                    start() { a.started++; }, stop() { a.stopped++; },
+                };
+            }
+            createGain() { return { gain: param(), connect() {}, disconnect() {} }; }
+            createBiquadFilter() { return { frequency: param(), connect() {}, disconnect() {} }; }
+            createDynamicsCompressor() {
+                return { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect() {} };
+            }
+            resume() { return Promise.resolve(); }
+            close() { return Promise.resolve(); }
+        };
+    });
+    const started = () => page.evaluate(() => window.__audio.started);
+    const waitFor = (fn, arg, timeout = 3000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+    const waitStarted = (n) => waitFor((count) => window.__audio.started === count, n);
+    const attr = () => page.getAttribute('#live', 'data-glass-crack');
+    const setRange = async (id, value) => {
+        await page.fill(id, String(value));
+        await page.locator(id).dispatchEvent('input');
+    };
+    const snippet = () => page.textContent('#snippet');
+
+    check('the crack sound sets are offered',
+        (await page.locator('#crackSound option').count()) === 5 &&
+        (await page.locator('#crackSound option[value="glassCrack"]').count()) === 1);
+    check('the crack sounds are disabled while cracking is off',
+        (await page.locator('#crackSound').isDisabled()) && (await page.locator('#crackLength').isDisabled()));
+
+    await page.selectOption('#crackMode', 'count');
+    await setRange('#crackUntil', 0);
+    check('the crack sound menu is enabled once cracking is on', await page.locator('#crackSound').isEnabled());
+    check('the length slider waits for a sound set', await page.locator('#crackLength').isDisabled());
+    check('the volume slider is still disabled without any sound', await page.locator('#soundVolume').isDisabled());
+
+    await page.selectOption('#crackSound', 'glassCrack');
+    check('choosing a set plays one of its cracks', await waitStarted(1), `started ${await started()}`);
+    check('the length and volume sliders are enabled by a crack sound',
+        (await page.locator('#crackLength').isEnabled()) && (await page.locator('#soundVolume').isEnabled()));
+    check('the snippet uses the crack sound set',
+        (await snippet()).includes('crackSound: glassCrack.crack') &&
+        (await snippet()).includes("from '@glassware/sounds-glass'"), await snippet());
+
+    // Three cracks and the shatter: one recording each (the click sound is off).
+    await page.click('#live');
+    check('the first click cracks it and plays a crack', (await attr()) === '1' && (await waitStarted(2)), `started ${await started()}`);
+    await page.click('#live');
+    await page.click('#live');
+    check('every crack plays its sound', await waitStarted(4), `started ${await started()}`);
+    await page.click('#live');
+    check('the shatter plays its sound', (await waitFor(() => document.getElementById('live').getAttribute('data-glass-crack') === 'shatter', null, 1500)) && (await waitStarted(5)), `started ${await started()}`);
+    await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'), null, 6000);
+
+    // The length setting
+    await setRange('#crackLength', 50);
+    check('the length shows in the snippet', (await snippet()).includes('shatterSoundLength: 0.5'), await snippet());
+    check('the length is shown beside the slider', /50%/.test((await page.textContent('#crackLength-out')) ?? ''));
+    await setRange('#crackLength', 100);
+    check('the whole animation is the default and is not written out', !(await snippet()).includes('shatterSoundLength'), await snippet());
+
+    // Other sets
+    for (const set of ['glassCrackBlend', 'glassCrackSynth', 'glassCrackLogant']) {
+        const before = await started();
+        await page.selectOption('#crackSound', set);
+        check(`${set}: choosing it plays a crack`, await waitStarted(before + 1), `started ${await started()}`);
+        check(`${set}: the snippet names it`, (await snippet()).includes(`crackSound: ${set}.crack`), await snippet());
+    }
+
+    // A cracking click plays the crack instead of the click sound
+    await page.selectOption('#sound', 'pack');
+    await waitFor(() => true);
+    const base = await started();
+    await page.click('#live');
+    check('with a click sound too, a cracking click plays only the crack sound', await waitStarted(base + 1), `started ${await started()} (expected ${base + 1})`);
+    await page.click('#healNow');
+
+    await page.selectOption('#crackSound', '');
+    check('choosing Off drops it from the snippet', !(await snippet()).includes('crackSound'));
+    await page.selectOption('#crackSound', 'glassCrack');
+    await page.click('#reset');
+    check('Reset turns the crack sound off', (await page.inputValue('#crackSound')) === '' && (await page.inputValue('#crackMode')) === '');
+    check('no errors with crack sounds', errors.length === 0, errors.join(' | '));
+    await context.close();
+}
+
 await browser.close();
 await server.close();
 

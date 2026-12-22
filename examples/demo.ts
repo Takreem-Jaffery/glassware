@@ -11,6 +11,7 @@ import {
   RANGES,
   CRACK_RANGES,
   playSound,
+  playCrackStage,
   type BackgroundMeasure,
   type CrackConfig,
   type CrackInfo,
@@ -21,7 +22,7 @@ import {
   type SlideSound,
   type TapSound,
 } from '../packages/core/src/index';
-import { glass } from '../packages/sounds-glass/src/index';
+import { glass, glassCrack, glassCrackBlend, glassCrackLogant, glassCrackSynth } from '../packages/sounds-glass/src/index';
 import { DEFAULT_SOUND_VOLUME } from '../packages/core/src/sound';
 import {
   DEFAULT_DISTORTION_SCALE,
@@ -401,8 +402,20 @@ interface CrackState {
   stages?: number;
   until?: number; // clicks before the first crack (count mode)
   heal?: number; // seconds; 0 = never
+  soundLength?: number; // 20-100: how much of the shatter the shatter sound lasts, in percent
 }
 const crackState: CrackState = {};
+
+// The crack sound sets in @glassware/sounds-glass, by the name used in the code snippet.
+const CRACK_PACKS = {
+  glassCrack,
+  glassCrackBlend,
+  glassCrackSynth,
+  glassCrackLogant,
+} as const;
+type CrackPackName = keyof typeof CRACK_PACKS;
+const crackPackName = (): CrackPackName | '' =>
+  (Object.keys(CRACK_PACKS) as CrackPackName[]).find((name) => CRACK_PACKS[name].crack === state.crackSound) ?? '';
 const CRACK_DEFAULTS = { effect: 'fall', stages: 4, until: 3 } as const;
 const defaultHeal = (mode: CrackMode): number => (mode === 'rapid' ? 4 : 0);
 
@@ -414,6 +427,7 @@ function crackConfig(): CrackConfig | undefined {
   if (crackState.stages !== undefined) c.stages = crackState.stages;
   if (crackState.mode === 'count' && crackState.until !== undefined) c.clicksUntilCrack = crackState.until;
   if (crackState.heal !== undefined) c.healAfter = Math.round(crackState.heal * 1000);
+  if (crackState.soundLength !== undefined) c.shatterSoundLength = crackState.soundLength / 100;
   return c;
 }
 
@@ -443,6 +457,9 @@ function crackSnippet(): string {
   if (crackState.heal !== undefined && crackState.heal !== defaultHeal(mode)) {
     parts.push(`healAfter: ${Math.round(crackState.heal * 1000)}`);
   }
+  if (crackState.soundLength !== undefined && crackState.soundLength !== 100) {
+    parts.push(`shatterSoundLength: ${Number((crackState.soundLength / 100).toFixed(2))}`);
+  }
   return parts.length ? `{ ${parts.join(', ')} }` : 'true';
 }
 
@@ -465,7 +482,9 @@ function buildSnippet(): string {
   if (recordedTap) add('sound', 'glass.tap');
   else if (typeof state.sound === 'string') add('sound', `'${state.sound}'`);
   if (recordedSlide) add('slideSound', 'glass.slide');
-  if ((state.sound || state.slideSound) && state.soundVolume !== undefined) {
+  const packName = crackState.mode ? crackPackName() : '';
+  if (packName) add('crackSound', `${packName}.crack`);
+  if ((state.sound || state.slideSound || packName) && state.soundVolume !== undefined) {
     add('soundVolume', Number(state.soundVolume.toFixed(2)));
   }
 
@@ -474,7 +493,8 @@ function buildSnippet(): string {
 
   const call = lines.length ? `attach(button, {\n${lines.join('\n')}\n});` : 'attach(button);';
   const imports = ["import '@glassware/core/glassware.css';", "import { attach } from '@glassware/core';"];
-  if (recordedTap || recordedSlide) imports.push("import { glass } from '@glassware/sounds-glass';");
+  const names = [...(recordedTap || recordedSlide ? ['glass'] : []), ...(packName ? [packName] : [])];
+  if (names.length) imports.push(`import { ${names.join(', ')} } from '@glassware/sounds-glass';`);
   return `${imports.join('\n')}\n\n${call}`;
 }
 
@@ -484,11 +504,14 @@ const crackSliders = {
   stages: $<HTMLInputElement>('crackStages'),
   until: $<HTMLInputElement>('crackUntil'),
   heal: $<HTMLInputElement>('crackHeal'),
+  length: $<HTMLInputElement>('crackLength'),
 };
+const crackSoundSelect = $<HTMLSelectElement>('crackSound');
 const crackOutputs = {
   stages: $<HTMLOutputElement>('crackStages-out'),
   until: $<HTMLOutputElement>('crackUntil-out'),
   heal: $<HTMLOutputElement>('crackHeal-out'),
+  length: $<HTMLOutputElement>('crackLength-out'),
 };
 crackSliders.stages.min = String(CRACK_RANGES.stages[0]);
 crackSliders.stages.max = String(CRACK_RANGES.stages[1]);
@@ -499,6 +522,9 @@ crackSliders.until.step = '1';
 crackSliders.heal.min = '0';
 crackSliders.heal.max = '15';
 crackSliders.heal.step = '0.5';
+crackSliders.length.min = '20';
+crackSliders.length.max = '100';
+crackSliders.length.step = '5';
 const crackNowButton = $<HTMLButtonElement>('crackNow');
 const healNowButton = $<HTMLButtonElement>('healNow');
 
@@ -513,6 +539,10 @@ function renderCrack(): void {
   crackSliders.stages.value = String(stages);
   crackSliders.until.value = String(until);
   crackSliders.heal.value = String(heal);
+  const soundLength = crackState.soundLength ?? 100;
+  crackSliders.length.value = String(soundLength);
+  crackOutputs.length.textContent = soundLength === 100 ? 'whole animation' : `${soundLength}%`;
+  crackSoundSelect.value = crackPackName();
   crackOutputs.stages.textContent = String(stages);
   crackOutputs.until.textContent = String(until);
   crackOutputs.heal.textContent = heal === 0 ? 'never' : `${heal} s`;
@@ -520,6 +550,8 @@ function renderCrack(): void {
   crackSliders.stages.disabled = !mode;
   crackSliders.until.disabled = mode !== 'count';
   crackSliders.heal.disabled = !mode;
+  crackSoundSelect.disabled = !mode;
+  crackSliders.length.disabled = !mode || !crackPackName();
   crackNowButton.disabled = !mode;
   healNowButton.disabled = !mode;
   if (!mode) crackNote.textContent = '';
@@ -535,7 +567,7 @@ function render(): void {
     sliders[key].value = String(value);
     outputs[key].textContent = TWO_DECIMALS.includes(key) ? value.toFixed(2) : String(value);
   }
-  sliders.soundVolume.disabled = !state.sound && !state.slideSound;
+  sliders.soundVolume.disabled = !state.sound && !state.slideSound && !(crackState.mode && state.crackSound);
   soundSelect.value = state.sound === glass.tap ? 'pack' : typeof state.sound === 'string' ? state.sound : '';
   slideSelect.value = state.slideSound ? 'pack' : '';
   sliders.distortionScale.disabled = type !== 'watery';
@@ -596,6 +628,7 @@ function applyLive(): void {
     sound: state.sound,
     slideSound: state.slideSound,
     soundVolume: state.soundVolume,
+    crackSound: state.crackSound,
     // undefined switches cracking off
     crack: crackConfig(),
   };
@@ -653,7 +686,10 @@ slideSelect.addEventListener('change', () => {
 });
 
 // Let go of the volume slider to hear the new level.
-sliders.soundVolume.addEventListener('change', () => playSound(state.sound, state.soundVolume));
+sliders.soundVolume.addEventListener('change', () => {
+  if (state.sound) playSound(state.sound, state.soundVolume);
+  else if (crackState.mode && state.crackSound) playCrackStage(state.crackSound, 2, state.soundVolume ?? DEFAULT_SOUND_VOLUME);
+});
 
 crackModeSelect.addEventListener('change', () => {
   if (crackModeSelect.value === '') delete crackState.mode;
@@ -674,6 +710,18 @@ crackSliders.until.addEventListener('input', () => {
 });
 crackSliders.heal.addEventListener('input', () => {
   crackState.heal = Number(crackSliders.heal.value);
+  changed();
+});
+crackSoundSelect.addEventListener('change', () => {
+  const name = crackSoundSelect.value as CrackPackName | '';
+  if (name) state.crackSound = CRACK_PACKS[name].crack;
+  else delete state.crackSound;
+  changed();
+  // Choosing a set plays one of its cracks, and the choice is a click, so the browser allows it.
+  if (name) playCrackStage(state.crackSound, 2, state.soundVolume ?? DEFAULT_SOUND_VOLUME);
+});
+crackSliders.length.addEventListener('input', () => {
+  crackState.soundLength = Number(crackSliders.length.value);
   changed();
 });
 crackNowButton.addEventListener('click', () => live.crack());
