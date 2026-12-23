@@ -28,6 +28,9 @@ import {
     SHATTER_LOGANT,
     SHATTER_SYNTH,
     SHATTER_UNFA,
+    TAP_CRACK_LOGANT,
+    TAP_CRACK_REAL,
+    TAP_CRACK_SYNTH,
     TAP_DEEP,
     TAP_GLASS,
 } from './audio';
@@ -72,6 +75,9 @@ export interface GlassSoundPack {
 export interface GlassCrackPack {
     name: string;
     crack: CrackSound;
+    // A click sound made from the same crack, so plain clicks lead into the cracks:
+    // use it as `sound`. It is a short, soft version of the first crack.
+    tap: TapSound;
 }
 
 export const glass: GlassSoundPack = {
@@ -104,8 +110,19 @@ export const glass: GlassSoundPack = {
 //   glassCrackBlend    the same cracks, with a shatter that has a glass scatter under it
 //   glassCrackSynth    synthesized cracks and a synthesized shatter
 //   glassCrackLogant   real cracks that open with the start of the shatter, then that shatter
+//
+// Each set also has a `tap`, a soft click sound from the same crack:
+//
+//   attach(button, { sound: glassCrack.tap, crack: true, crackSound: glassCrack.crack });
+//
+// so the clicks before the glass cracks already sound like it is about to.
 
 const VARIATION = { pitchVariation: 0.03, volumeVariation: 1.5 } as const;
+
+// The taps are the first crack's opening, half as loud (6 dB under it) so the clicks build up
+// to the cracks. They vary a little more, because they are heard many times in a row.
+const TAP_GAIN = 0.5;
+const TAP_VARIATION = { pitchVariation: 0.05, volumeVariation: 2 } as const;
 
 export const glassCrack: GlassCrackPack = {
     name: 'glass-crack',
@@ -117,6 +134,7 @@ export const glassCrack: GlassCrackPack = {
         ],
         shatter: { layers: [{ url: SHATTER_UNFA }], ...VARIATION },
     },
+    tap: { layers: [{ url: TAP_CRACK_REAL, gain: TAP_GAIN }], ...TAP_VARIATION },
 };
 
 export const glassCrackBlend: GlassCrackPack = {
@@ -129,6 +147,7 @@ export const glassCrackBlend: GlassCrackPack = {
         ],
         shatter: { layers: [{ url: SHATTER_BLEND }], ...VARIATION },
     },
+    tap: { layers: [{ url: TAP_CRACK_REAL, gain: TAP_GAIN }], ...TAP_VARIATION },
 };
 
 export const glassCrackSynth: GlassCrackPack = {
@@ -141,6 +160,7 @@ export const glassCrackSynth: GlassCrackPack = {
         ],
         shatter: { layers: [{ url: SHATTER_SYNTH }], ...VARIATION },
     },
+    tap: { layers: [{ url: TAP_CRACK_SYNTH, gain: TAP_GAIN }], ...TAP_VARIATION },
 };
 
 export const glassCrackLogant: GlassCrackPack = {
@@ -153,6 +173,7 @@ export const glassCrackLogant: GlassCrackPack = {
         ],
         shatter: { layers: [{ url: SHATTER_LOGANT }], ...VARIATION },
     },
+    tap: { layers: [{ url: TAP_CRACK_LOGANT, gain: TAP_GAIN }], ...TAP_VARIATION },
 };
 
 export interface Credit {
@@ -204,7 +225,7 @@ export const credits: Credit[] = [
         source: 'https://freesound.org/s/88915/',
         license: 'CC BY 3.0',
         licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
-        usedFor: 'The crack sounds of the glassCrack and glassCrackBlend sets, and the crack that opens the glassCrackLogant cracks.',
+        usedFor: 'The crack sounds and click sounds of the glassCrack and glassCrackBlend sets, and the crack that opens the glassCrackLogant cracks and click sound.',
         changes:
             'Trimmed to the crack, faded the end, normalized, made three copies at slightly different pitch and loudness (one per crack stage) and encoded as mono MP3.',
     },
@@ -234,7 +255,7 @@ export const credits: Credit[] = [
         source: 'https://freesound.org/s/837703/',
         license: 'CC BY 4.0',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-        usedFor: 'The shatter of the glassCrackLogant set, and the first moments of each of its cracks.',
+        usedFor: 'The shatter of the glassCrackLogant set, and the first moments of each of its cracks and of its click sound.',
         changes:
             'Cut about one second (10.7 s to 11.7 s) out of the longer recording, high-pass filtered at 60 Hz, faded the end, normalized and encoded as mono MP3. The start of the shatter was also mixed into the three crack sounds.',
     },

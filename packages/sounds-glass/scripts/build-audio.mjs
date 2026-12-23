@@ -23,17 +23,20 @@ const FILES = [
     ['CRACK_REAL_2', 'crack-real-2.mp3', 'audio/mpeg'],
     ['CRACK_REAL_3', 'crack-real-3.mp3', 'audio/mpeg'],
     ['SHATTER_UNFA', 'shatter-unfa.mp3', 'audio/mpeg'],
+    ['TAP_CRACK_REAL', 'crack-tap-real.mp3', 'audio/mpeg'],
     ['SHATTER_BLEND', 'shatter-blend.mp3', 'audio/mpeg'],
     // Crackable glass: synthesized cracks and shatter
     ['CRACK_SYNTH_1', 'crack-synth-1.mp3', 'audio/mpeg'],
     ['CRACK_SYNTH_2', 'crack-synth-2.mp3', 'audio/mpeg'],
     ['CRACK_SYNTH_3', 'crack-synth-3.mp3', 'audio/mpeg'],
     ['SHATTER_SYNTH', 'shatter-synth.mp3', 'audio/mpeg'],
+    ['TAP_CRACK_SYNTH', 'crack-tap-synth.mp3', 'audio/mpeg'],
     // Crackable glass: cracks that open with the start of the logant shatter
     ['CRACK_LOGANT_1', 'crack-logant-1.mp3', 'audio/mpeg'],
     ['CRACK_LOGANT_2', 'crack-logant-2.mp3', 'audio/mpeg'],
     ['CRACK_LOGANT_3', 'crack-logant-3.mp3', 'audio/mpeg'],
     ['SHATTER_LOGANT', 'shatter-logant.mp3', 'audio/mpeg'],
+    ['TAP_CRACK_LOGANT', 'crack-tap-logant.mp3', 'audio/mpeg'],
 ];
 
 export function buildAudioModule(dir = root) {

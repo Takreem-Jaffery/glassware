@@ -513,11 +513,15 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
 
     for (const effect of ['dissolve', 'crumble']) {
         await setSelect('#crackEffect', effect);
+        // Changing a setting restarts the cracking, and the page applies it a moment later:
+        // let that happen before clicking, or the clicks can land on the glass that is being reset.
+        await page.waitForTimeout(300);
         await clickFast(3);
-        check(`${effect}: pieces appear and the glass comes back`,
-            (await waitFor(() => document.querySelectorAll('#live .glass-shard').length > 5, null, 1500)) &&
-            (await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'))) &&
-            (await layers()) === 0);
+        const pieces = await waitFor(() => document.querySelectorAll('#live .glass-shard').length > 5, null, 1500);
+        const back = await waitFor(() => !document.getElementById('live').hasAttribute('data-glass-crack'));
+        const clean = await waitFor(() => document.querySelectorAll('#live .glass-crack, #live .glass-shards, #live .glass-pane').length === 0, null, 3000);
+        check(`${effect}: pieces appear and the glass comes back`, pieces && back && clean,
+            `pieces ${pieces}, back ${back}, clean ${clean}, attr ${await attr()}`);
         check(`${effect}: the snippet names it`, (await page.textContent('#snippet')).includes(`effect: '${effect}'`));
     }
 
@@ -634,6 +638,19 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
         check(`${set}: choosing it plays a crack`, await waitStarted(before + 1), `started ${await started()}`);
         check(`${set}: the snippet names it`, (await snippet()).includes(`crackSound: ${set}.crack`), await snippet());
     }
+
+    // The crack sets' own click sounds: plain clicks that lead into the cracks
+    check('the crack click sounds are offered', (await page.locator('#sound option[value^="tap:"]').count()) === 4);
+    const tapBase = await started();
+    await page.selectOption('#sound', 'tap:glassCrackSynth');
+    check('choosing a crack click sound plays it (one recording)', await waitStarted(tapBase + 1), `started ${await started()}`);
+    check('the snippet uses the crack click sound',
+        (await snippet()).includes('sound: glassCrackSynth.tap') && (await snippet()).includes('glassCrackSynth'), await snippet());
+    await page.selectOption('#crackSound', 'glassCrackSynth');
+    check('the same set can be both the click and the crack sound',
+        /import \{[^}]*glassCrackSynth[^}]*\} from/.test(await snippet()) &&
+        (await snippet()).includes('crackSound: glassCrackSynth.crack'), await snippet());
+    await page.selectOption('#sound', 'pack');
 
     // A cracking click plays the crack instead of the click sound
     await page.selectOption('#sound', 'pack');

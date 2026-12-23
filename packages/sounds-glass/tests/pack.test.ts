@@ -32,7 +32,7 @@ function isMp3(data: Buffer): boolean {
 
 const crackPacks: GlassCrackPack[] = [glassCrack, glassCrackBlend, glassCrackSynth, glassCrackLogant];
 const urlsOf = (pack: GlassCrackPack) =>
-    [...pack.crack.cracks, pack.crack.shatter].flatMap((tap) => tap.layers.map((layer) => layer.url));
+    [...pack.crack.cracks, pack.crack.shatter, pack.tap].flatMap((tap) => tap.layers.map((layer) => layer.url));
 
 describe('generated audio module', () => {
     it('is up to date with the files in audio/ (run npm run build:audio if this fails)', () => {
@@ -64,9 +64,9 @@ describe('generated audio module', () => {
         expect(seconds).toBeLessThan(0.9);
     });
 
-    it('holds real MP3 data for every crack and shatter recording', () => {
-        const names = Object.keys(audio).filter((name) => /^(CRACK|SHATTER)_/.test(name));
-        expect(names).toHaveLength(13);
+    it('holds real MP3 data for every crack, shatter and crack-tap recording', () => {
+        const names = Object.keys(audio).filter((name) => /^(CRACK|SHATTER|TAP_CRACK)_/.test(name));
+        expect(names).toHaveLength(16);
         for (const name of names) {
             const data = bytes((audio as Record<string, string>)[name]);
             expect(isMp3(data), name).toBe(true);
@@ -130,13 +130,36 @@ describe('crack packs', () => {
                 expect(tap.layers).toHaveLength(1);
                 expect(tap.layers[0].url).toMatch(/^data:audio\/mpeg;base64,/);
             }
-            expect(new Set(urlsOf(pack)).size).toBe(4);
+            expect(new Set(urlsOf(pack)).size).toBe(5);
         }
     );
 
+    it.each(crackPacks.map((pack) => [pack.name, pack] as const))(
+        '%s has a soft click sound of its own that leads into the cracks',
+        (_name, pack) => {
+            expect(pack.tap.layers).toHaveLength(1);
+            const [layer] = pack.tap.layers;
+            expect(layer.url).toMatch(/^data:audio\/mpeg;base64,/);
+            // quieter than the first crack, which is itself at full gain
+            expect(layer.gain!).toBeGreaterThan(0);
+            expect(layer.gain!).toBeLessThanOrEqual(0.6);
+            expect(pack.crack.cracks[0].layers[0].gain ?? 1).toBe(1);
+            // a different, shorter recording than any crack
+            expect(pack.crack.cracks.some((crack) => crack.layers[0].url === layer.url)).toBe(false);
+            expect(pack.tap.pitchVariation!).toBeLessThanOrEqual(0.06);
+            expect(pack.tap.volumeVariation!).toBeLessThanOrEqual(3);
+        }
+    );
+
+    it('the two real sets share one click sound, and the others have their own', () => {
+        expect(glassCrack.tap).toEqual(glassCrackBlend.tap);
+        expect(glassCrackSynth.tap).not.toEqual(glassCrack.tap);
+        expect(glassCrackLogant.tap).not.toEqual(glassCrack.tap);
+    });
+
     it('varies every play a little, not a lot', () => {
         for (const pack of crackPacks) {
-            for (const tap of [...pack.crack.cracks, pack.crack.shatter]) {
+            for (const tap of [...pack.crack.cracks, pack.crack.shatter, pack.tap]) {
                 expect(tap.pitchVariation!).toBeGreaterThan(0);
                 expect(tap.pitchVariation!).toBeLessThanOrEqual(0.06);
                 expect(tap.volumeVariation!).toBeGreaterThan(0);

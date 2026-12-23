@@ -35,8 +35,8 @@ listing all of them is always correct.
 
 - By **lsprice**: <https://freesound.org/s/88915/>
 - License: [Creative Commons Attribution 3.0 (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/)
-- Used for: the crack sounds of the `glassCrack` and `glassCrackBlend` sets, and the crack that opens the
-  `glassCrackLogant` cracks.
+- Used for: the crack sounds and click sounds of the `glassCrack` and `glassCrackBlend` sets, and the crack that
+  opens the `glassCrackLogant` cracks and click sound.
 - Changes: trimmed to the crack, faded the end, normalized, made three copies at slightly different pitch and
   loudness (one per crack stage) and encoded as mono MP3.
 
@@ -60,6 +60,7 @@ listing all of them is always correct.
 
 - By **logant547**: <https://freesound.org/s/837703/>
 - License: [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
-- Used for: the shatter of the `glassCrackLogant` set, and the first moments of each of its cracks.
+- Used for: the shatter of the `glassCrackLogant` set, and the first moments of each of its cracks and of its
+  click sound.
 - Changes: cut about one second (10.7 s to 11.7 s) out of the longer recording, high-pass filtered at 60 Hz, faded
   the end, normalized and encoded as mono MP3. The start of the shatter was also mixed into the three crack sounds.

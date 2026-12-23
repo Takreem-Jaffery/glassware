@@ -416,6 +416,9 @@ const CRACK_PACKS = {
 type CrackPackName = keyof typeof CRACK_PACKS;
 const crackPackName = (): CrackPackName | '' =>
   (Object.keys(CRACK_PACKS) as CrackPackName[]).find((name) => CRACK_PACKS[name].crack === state.crackSound) ?? '';
+// Which crack set's click sound is the click sound, if any (the menu value is 'tap:' + the name).
+const crackTapName = (): CrackPackName | '' =>
+  (Object.keys(CRACK_PACKS) as CrackPackName[]).find((name) => CRACK_PACKS[name].tap === state.sound) ?? '';
 const CRACK_DEFAULTS = { effect: 'fall', stages: 4, until: 3 } as const;
 const defaultHeal = (mode: CrackMode): number => (mode === 'rapid' ? 4 : 0);
 
@@ -480,6 +483,7 @@ function buildSnippet(): string {
   const recordedTap = state.sound === glass.tap;
   const recordedSlide = state.slideSound === glass.slide;
   if (recordedTap) add('sound', 'glass.tap');
+  else if (crackTapName()) add('sound', `${crackTapName()}.tap`);
   else if (typeof state.sound === 'string') add('sound', `'${state.sound}'`);
   if (recordedSlide) add('slideSound', 'glass.slide');
   const packName = crackState.mode ? crackPackName() : '';
@@ -493,7 +497,9 @@ function buildSnippet(): string {
 
   const call = lines.length ? `attach(button, {\n${lines.join('\n')}\n});` : 'attach(button);';
   const imports = ["import '@glassware/core/glassware.css';", "import { attach } from '@glassware/core';"];
-  const names = [...(recordedTap || recordedSlide ? ['glass'] : []), ...(packName ? [packName] : [])];
+  const tapPack = crackTapName();
+  const names = [...(recordedTap || recordedSlide ? ['glass'] : [])];
+  for (const name of [tapPack, packName]) if (name && !names.includes(name)) names.push(name);
   if (names.length) imports.push(`import { ${names.join(', ')} } from '@glassware/sounds-glass';`);
   return `${imports.join('\n')}\n\n${call}`;
 }
@@ -568,7 +574,14 @@ function render(): void {
     outputs[key].textContent = TWO_DECIMALS.includes(key) ? value.toFixed(2) : String(value);
   }
   sliders.soundVolume.disabled = !state.sound && !state.slideSound && !(crackState.mode && state.crackSound);
-  soundSelect.value = state.sound === glass.tap ? 'pack' : typeof state.sound === 'string' ? state.sound : '';
+  soundSelect.value =
+    state.sound === glass.tap
+      ? 'pack'
+      : crackTapName()
+        ? `tap:${crackTapName()}`
+        : typeof state.sound === 'string'
+          ? state.sound
+          : '';
   slideSelect.value = state.slideSound ? 'pack' : '';
   sliders.distortionScale.disabled = type !== 'watery';
   sliders.distortionSpeed.disabled = type !== 'watery';
@@ -672,6 +685,9 @@ contrastSelect.addEventListener('change', () => {
 soundSelect.addEventListener('change', () => {
   if (soundSelect.value === '') delete state.sound;
   else if (soundSelect.value === 'pack') state.sound = glass.tap as TapSound;
+  else if (soundSelect.value.startsWith('tap:')) {
+    state.sound = CRACK_PACKS[soundSelect.value.slice(4) as CrackPackName].tap as TapSound;
+  }
   else state.sound = soundSelect.value;
   changed();
   // Choosing a sound plays it, and the choice is a click, so the browser allows it.

@@ -40,6 +40,14 @@ normal click sound.
 | `glassCrackSynth` | Synthesized cracks and a synthesized shatter. |
 | `glassCrackLogant` | Real cracks that open with the start of the shatter, then that shatter. |
 
+Each set also has a `tap`: a short, soft click sound taken from the same crack. Use it as `sound`, and the
+clicks before the glass cracks already sound like it is about to, instead of switching from the glass tap to a
+crack all at once:
+
+```js
+attach(button, { sound: glassCrack.tap, crack: true, crackSound: glassCrack.crack });
+```
+
 Requires `@glassware/core` with crack sounds (`crackSound`), which is newer than 0.4.0.
 
 ## Size
