@@ -3,8 +3,11 @@
 Frosted and watery glass buttons for the web, with text color that adapts to the exact part of the background behind each button.
 
 [![npm](https://img.shields.io/npm/v/@glassware/core)](https://www.npmjs.com/package/@glassware/core)
+[![downloads](https://img.shields.io/npm/dm/@glassware/core)](https://www.npmjs.com/package/@glassware/core)
+[![sounds](https://img.shields.io/npm/v/@glassware/sounds-glass?label=sounds-glass)](https://www.npmjs.com/package/@glassware/sounds-glass)
 [![CI](https://github.com/Takreem-Jaffery/glassware/actions/workflows/ci.yml/badge.svg)](https://github.com/Takreem-Jaffery/glassware/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@glassware/core)](https://github.com/Takreem-Jaffery/glassware/blob/main/packages/core/LICENSE)
+[![stars](https://img.shields.io/github/stars/Takreem-Jaffery/glassware?style=flat)](https://github.com/Takreem-Jaffery/glassware)
 
 ![Glass buttons over an animated sunset glow, with a control panel on the right](https://raw.githubusercontent.com/Takreem-Jaffery/glassware/main/docs/images/playground-sunset.jpg)
 
