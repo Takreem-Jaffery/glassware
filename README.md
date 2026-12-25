@@ -15,7 +15,8 @@ text switches between light and dark by itself, even as the button moves or the 
 - **Two glass types.** Frosted (blur) everywhere, and watery (blur plus a rippling distortion) where the browser supports it, falling back to frosted on its own.
 - **Reads the exact spot under the button.** Not the page average: a button over the dark corner of a photo and the same button over its bright corner get different text colors.
 - **Works with images, gradients, layered and translucent backgrounds,** and with canvas, video or WebGL through a one-function hook.
-- **Small and dependency-free.** Around 9 KB gzipped, TypeScript types included, respects `prefers-reduced-motion`.
+- **Crackable.** Click a glass button quickly and it cracks, then shatters and fades back whole. Three shatter effects, optional sounds.
+- **Dependency-free.** About 26 KB gzipped (24 KB of JavaScript and 2 KB of CSS), TypeScript types included, respects `prefers-reduced-motion`. The sound pack is a separate package.
 
 ![A glass button over a bright cyan blob, with dark text chosen automatically](https://raw.githubusercontent.com/Takreem-Jaffery/glassware/main/docs/images/playground-blobs.jpg)
 
@@ -51,6 +52,131 @@ The stylesheet also works on its own, with no JavaScript, as a frosted glass but
 <button class="glass">Frosted</button>
 ```
 
+## Sound
+
+Glass buttons can make a sound when clicked, and another while they are dragged. Both are off until you set them.
+
+```js
+// A built-in click, synthesized in the browser (no files to host):
+attach(button, { sound: 'glass', soundVolume: 0.6 });
+```
+
+The built-in clicks are `'click'`, `'tick'`, `'pop'` and `'glass'`. You can also give the URL of your own audio file.
+
+For recorded glass sounds, add the sound pack:
+
+```sh
+npm install @glassware/sounds-glass
+```
+
+```js
+import { attach } from '@glassware/core';
+import { glass } from '@glassware/sounds-glass';
+
+attach(button, {
+  sound: glass.tap,        // a layered glass tap, slightly different on every click
+  slideSound: glass.slide, // plays while the button is dragged, louder the faster you drag
+  soundVolume: 0.6,
+});
+```
+
+- The drag sound only changes volume with speed, never pitch.
+- A press has to move a few pixels before it counts as a drag, so ordinary clicks stay silent.
+- If you move the element with your own code, call `handle.slide(speedInPixelsPerSecond)` as it moves and
+  `handle.endSlide()` when it stops.
+- Browsers only allow sound after the person has interacted with the page, so nothing plays before the first
+  click or tap.
+- The recordings need credit: see the
+  [sound pack's credits](https://github.com/Takreem-Jaffery/glassware/blob/main/packages/sounds-glass/CREDITS.md)
+  and show them in your app if you ship the pack.
+
+You can make your own pack. A tap is `{ layers: [{ url, gain?, delay? }], pitchVariation?, volumeVariation? }`
+and a drag sound is `{ url, gain? }`, where `url` is a seamless loop. Any audio format the browser plays works,
+and `data:` URLs are fine.
+
+## Crackable glass
+
+Click the glass quickly and it cracks, a little more with each click, then shatters and fades back whole.
+Off until you turn it on.
+
+```js
+attach(button, { crack: true });
+```
+
+Five fast clicks within a second and a half start the cracking, and from then on every click adds a stage
+(with the default four stages, the first three show cracks and the fourth shatters it). If you stop, the cracks heal on their own after four seconds.
+The button's own click always happens, a disabled button never cracks, and dragging the button does not count
+as a click. Everything is configurable:
+
+```js
+attach(button, {
+  crack: {
+    trigger: 'count',       // 'rapid' (default) or 'count': the first clicksUntilCrack clicks do nothing
+    clicksUntilCrack: 3,    // count only
+    stages: 4,              // 3 to 5: stages - 1 levels of cracks, then the shatter
+    effect: 'dissolve',     // how the pieces leave: 'fall' (default), 'dissolve' or 'crumble'
+    healAfter: 0,           // ms before the cracks heal; 0 = never
+  },
+});
+```
+
+The cracks grow from the point you clicked, and the pieces that leave are exactly the pieces the cracks
+outlined. It works on frosted and watery glass, and with reduced motion the glass just fades out and back.
+
+| `crack` option | Default | Range | Notes |
+| --- | --- | --- | --- |
+| `trigger` | `'rapid'` | `'rapid'`, `'count'` | `'rapid'`: fast clicks start it, then every click adds a stage |
+| `rapidClicks` | `5` | 3 to 8 | Rapid only: fast clicks that start the cracking |
+| `rapidWindow` | `1500` | 500 to 3000 | Rapid only: how fast, in ms |
+| `clicksUntilCrack` | `3` | 0 to 20 | Count only: clicks that do nothing first |
+| `stages` | `4` | 3 to 5 | Crack levels, plus the shatter |
+| `effect` | `'fall'` | `'fall'`, `'dissolve'`, `'crumble'` | The shatter |
+| `healAfter` | `4000` (rapid), `0` (count) | 0 to 60000 | ms without a click before the cracks heal; `0` = never |
+| `shatterSoundLength` | `1` | 0.2 to 1 | How much of the shatter animation the shatter sound lasts |
+
+You can drive and watch it from code:
+
+```js
+const glass = attach(button, { crack: true }, {
+  onCrack: ({ stage, stages }) => console.log(`cracked: ${stage} of ${stages - 1}`),
+  onShatter: () => console.log('shattered'),
+  onHeal: () => console.log('healed'),
+});
+
+glass.crack();       // add a stage, as a click would
+glass.heal();        // heal it now
+glass.crackStage;    // 0 when whole, 1 to stages - 1 while cracked
+```
+
+While cracked, the button carries a `data-glass-crack` attribute (the stage number, or `shatter`) you can style.
+
+### Crack sounds
+
+Set `crackSound` to play a sound for each crack stage and a shatter sound that fades out as the pieces fade
+(and lasts until the last one is gone, unless you shorten it with `shatterSoundLength`). The sound pack has four
+sets, each with a matching soft click sound, so plain clicks lead into the cracks:
+
+```js
+import { glassCrack } from '@glassware/sounds-glass';
+
+attach(button, {
+  crack: true,
+  sound: glassCrack.tap,        // optional: a soft click that matches the cracks
+  crackSound: glassCrack.crack, // a sound per crack stage, then the shatter
+});
+```
+
+| Set | What it is |
+| --- | --- |
+| `glassCrack` | Real cracks, then a real shatter with its impact softened. The default choice. |
+| `glassCrackBlend` | The same cracks, with a glass scatter under the shatter. |
+| `glassCrackSynth` | Synthesized cracks and shatter. |
+| `glassCrackLogant` | Real cracks that open with the start of the shatter, then that shatter. |
+
+A click that cracks or shatters the glass plays the crack sound instead of the click sound. A crack sound is
+`{ cracks: [tap, tap, ...], shatter: tap }`, where each `tap` is a recorded tap as above; a stage without a sound
+of its own reuses the last one.
+
 ## Options
 
 Every option is optional. Numbers outside their range are clamped; invalid values are ignored and the
@@ -67,6 +193,11 @@ default applies.
 | `contrastMode` | `'auto'` | `'auto'`, `'light'`, `'dark'` | `'light'` or `'dark'` declares the **background** behind the button |
 | `distortionScale` | `40` | 10 to 50 | Watery only: strength of the ripple |
 | `distortionSpeed` | `8` | 4 to 16 | Watery only: seconds per ripple cycle |
+| `sound` | none (silent) | a preset name, an audio URL, a recorded tap, or `null` | Plays on click. Presets: `'click'`, `'tick'`, `'pop'`, `'glass'` |
+| `soundVolume` | `0.5` | 0 to 1 | Volume of `sound` and `slideSound` |
+| `slideSound` | none (silent) | a recorded loop (`{ url, gain? }`) or its URL, or `null` | Plays while the button is dragged; louder the faster the drag |
+| `crack` | off | `true`, or an object (see [Crackable glass](#crackable-glass)) | Cracks and shatters when clicked |
+| `crackSound` | none (silent) | `{ cracks, shatter }` from a sound pack, or `null` | Sounds of cracking |
 
 ## Text color
 
@@ -138,9 +269,14 @@ const glass = attach(button, { type: 'frosted' });
 glass.ready;                 // Promise: the text color has been decided
 glass.update({ blur: 18 });  // change settings (keys you leave out keep their value)
 glass.refresh();             // measure the background again
+glass.slide(speed);          // drive the drag sound yourself (speed in px/s); see Sound
+glass.endSlide();            // the drag is over
+glass.crack();               // add one crack stage, as a click would; see Crackable glass
+glass.heal();                // heal the cracks now
+glass.crackStage;            // 0 when whole, 1 to stages - 1 while cracked
 glass.measurement;           // { luminance, contrastLuminance, color, source } from the latest measurement
 glass.config;                // the validated config currently applied
-glass.detach();              // remove everything attach() added
+glass.detach();              // remove everything attach() added, and stop any sound
 ```
 
 Calling `attach()` again on an element that is already attached returns the same handle and only
@@ -178,8 +314,8 @@ A hosted project page and full documentation are planned.
 
 ## Status and roadmap
 
-Glassware is at **v0.1**: web only. Planned, roughly in this order: button sound, a "crackable" glass
-effect, glass on any element (not just buttons), then Android and iOS versions that share the same
+Glassware is web only for now, with button sound and crackable glass included. Planned, roughly in this order:
+glass on any element (not just buttons), then Android and iOS versions that share the same
 configuration and behavior ([SPEC.md](https://github.com/Takreem-Jaffery/glassware/blob/main/SPEC.md)).
 
 ## Contributing

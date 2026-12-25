@@ -163,7 +163,7 @@ and `background-blend-mode` are not modelled and fall back to the rough
 estimate. Cross-origin images need CORS headers to be readable; otherwise
 the fallbacks apply.
 
-## 5. Interaction Tokens (sound is implemented; crack is reserved for a later phase)
+## 5. Interaction Tokens (sound and crack are implemented)
 
 | Token                  | Purpose                                    |
 |-------------------------|---------------------------------------------|
@@ -176,7 +176,9 @@ of inventing new conventions per platform. See §7 for how they surface in
 the JS config object: this table documents the token names and intent; §7
 documents the code shape. On the web, sound is configured through the
 `sound`, `soundVolume` and `slideSound` config keys rather than a CSS
-variable; crack is not implemented yet.
+variable, and crack through the `crack` and `crackSound` config keys (§5.2);
+the crack tokens above are not CSS variables on the web, and their intent
+is carried by `clicksUntilCrack` and `resetOnReload`.
 
 ### 5.1 Sound
 
@@ -214,6 +216,58 @@ behavior and values.
   cannot load, the button stays quiet and its other behavior is unchanged. A
   layer that fails to load is skipped; the others still play.
 
+### 5.2 Crackable glass
+
+Off unless configured (`crack: true`, or an object). Clicking the glass
+repeatedly cracks it in stages and finally shatters it; then it comes back
+whole. Native implementations should follow the same behavior and values.
+
+- **Trigger.** `rapid` (default): `rapidClicks` clicks (default 5, range 3 to
+  8) within `rapidWindow` ms (default 1500, range 500 to 3000) start the
+  cracking, and from then on every click adds a stage, however slowly it
+  comes. `count`: the first `clicksUntilCrack` clicks (default 3, range 0 to
+  20) do nothing, then every click adds a stage.
+- **Stages.** `stages` (default 4, range 3 to 5): `stages - 1` visible crack
+  levels, then the click after the last one shatters the glass.
+- **Healing.** After `healAfter` ms without a click (default 4000 in `rapid`
+  mode, 0 = never in `count` mode; range 0 to 60000) the cracks fade away and
+  the count starts again. `heal()` does the same on demand.
+- **Cosmetic only.** The element's own click always happens. A disabled
+  element (`disabled` or `aria-disabled="true"`) never cracks. A press that
+  moves 6 px or more is a drag, not a click, and does not count. Keyboard and
+  script clicks count; they crack from the element's centre.
+- **The cracks.** Each stage draws more cracks outward from the point that was
+  clicked (the centre for keyboard and script clicks). The cracks and the
+  pieces come from one pattern, so the pieces that fly off at the end are
+  exactly the pieces the cracks outlined: every crack runs along the edges of
+  the pieces, and the pieces tile the element with no gaps or overlaps.
+- **The shatter.** The element's own glass switches off (so the text and the
+  backdrop show undistorted) and `effect` decides how the pieces leave:
+  `fall` (they drop away, the nearest to the impact first), `dissolve` (a wave
+  of blur and fade moves out from the impact) or `crumble` (each piece
+  shrinks to nothing, starting at the impact). Then the glass fades back in,
+  with its blur growing from zero. The crack always resets after a shatter.
+  Cracks are not saved across reloads (`resetOnReload` is accepted for
+  forward compatibility). With reduced motion the pieces are skipped and the
+  glass just fades out and back quickly. Both glass types work; the pieces
+  of `watery` glass carry the distortion (Chromium only, like the type).
+- **Timing.** The last piece is gone about 1.55 s (`fall`), 1.17 s
+  (`dissolve`) or 1.0 s (`crumble`) after the shatter click.
+- **Sound.** Silent unless `crackSound` is set, a pack of one `TapSound` per
+  crack stage and one for the shatter. A stage with no sound of its own
+  reuses the last one. Each play gets the same pitch and loudness variation
+  as a click, and `soundVolume` applies. A click that cracks or shatters
+  plays the crack sound instead of the click sound; other clicks play the
+  click sound as usual. The shatter sound lasts until just before the last
+  piece is gone (30 ms early) and fades out with the pieces: full level until
+  0.25 s, then down to silence, following the curve `(1 - progress) ^ 1.4`.
+  Recordings are shorter than the animation, so after the recording has died
+  down it is carried on with short fragments (70 to 150 ms) taken from its
+  own loud part, each set about 24 dB under its impact, getting sparser and
+  quieter until the end. `shatterSoundLength` (0.2 to 1, default 1) shortens
+  the sound to that fraction of the animation, never under 0.35 s; with
+  reduced motion it is capped at 0.4 s.
+
 ## 6. Naming Conventions
 
 - CSS classes: `.glass`, `.glass--{variant}` (e.g. `.glass--crackable`)
@@ -243,6 +297,7 @@ set these by hand, with the exception noted in §6.1 for zero-JS use.
 | Hook | Values | Meaning |
 |------|--------|---------|
 | `data-glass-type` | `watery` | The **resolved** type. Present only when `type` is `watery` **and** support was detected (§1) **and** the SVG filter was injected. Absent means `frosted`; the stylesheet reacts to `watery` only, so any other value renders frosted. `attach()` owns this attribute while attached and removes a hand-written one: `watery` without its filter would leave the element with no blur at all, which §1 forbids. |
+| `data-glass-crack` | `"1"` ... `"n-1"` \| `shatter` | The crack state (§5.2): the current crack stage while cracked, `shatter` while the pieces are leaving. Absent when the glass is whole. The crack layers use the classes `.glass-crack`, `.glass-shards` and `.glass-pane`, which `attach()` adds and removes. |
 | `data-glass-edge` | `off` | Edge reflection disabled (`edgeReflection: false`). Absent means enabled. Web spelling of `--glass-edge-enabled` (§3). |
 | `--glass-text-color` | CSS color | The resolved text color (§4): `#1a1a1a` or `#f5f5f5`. Set inline by `attach()`; without JS it follows `data-glass-mode`. |
 | `--glass-distortion-filter` | `url(#id)` | Reference to the per-element SVG displacement filter. SVG filter attributes can't read CSS variables, so each distinct distortion scale/speed pair gets its own filter. Default: `url(#glassware-displacement)`. |
@@ -276,8 +331,23 @@ set these by hand, with the exception noted in §6.1 for zero-JS use.
   //                pitchVariation?: 0–0.25 (default 0.03), volumeVariation?: 0–12 dB (default 1.5) }
   // SlideSound = { url: string, gain?: 0–4 }
 
-  // reserved, not yet implemented:
-  crack: { enabled: boolean, clicksUntilCrack: number, resetOnReload: boolean }
+  crackSound: CrackSound | null,          // sounds of cracking (§5.2); absent/null = silent
+
+  crack: boolean | {                      // crackable glass (§5.2); absent/false = off
+    enabled: boolean,                     // default true when an object is given
+    trigger: 'rapid' | 'count',           // default 'rapid'
+    stages: 3–5,                          // default 4
+    rapidClicks: 3–8,                     // default 5; rapid only
+    rapidWindow: 500–3000,                // ms, default 1500; rapid only
+    clicksUntilCrack: 0–20,               // default 3; count only
+    healAfter: 0–60000,                   // ms; default 4000 (rapid) or 0 = never (count)
+    effect: 'fall' | 'dissolve' | 'crumble', // default 'fall'
+    shatterSoundLength: 0.2–1,            // default 1: the whole animation
+    resetOnReload: boolean                // default true; accepted, cracks are never saved
+  }
+
+  // CrackSound = { cracks: TapSound[]   (one per stage; the last is reused for later stages),
+  //                shatter: TapSound }
 }
 ```
 
@@ -293,6 +363,12 @@ dropped; `gain`, `delay`, `pitchVariation` and `volumeVariation` are clamped
 to their ranges, and a non-number is ignored. A plain URL string for
 `slideSound` means `{ url }`. `null` means silent.
 
+For cracks: `crack` of `true` means the defaults; `false`, `{ enabled: false }`
+or anything that resolves to off means no cracking. A `crackSound` with no
+usable crack or no usable shatter is ignored (its tap sounds are checked like
+any other); `null` means silent. Number options are clamped and invalid ones
+ignored, as above.
+
 ### 7.1 Web API
 
 ```js
@@ -303,6 +379,9 @@ glass.update(config)   // merge over current settings; undefined resets a key
 glass.refresh()        // re-measure the background (it changed behind the element)
 glass.slide(speed)     // play the drag sound for a drag you track yourself (px per second; 0 = paused)
 glass.endSlide()       // that drag is over: fade out and stop
+glass.crack()          // add one crack stage (the last one shatters it), as a click would
+glass.heal()           // fade the cracks away and start the count again
+glass.crackStage       // 0 when whole, 1 ... n-1 while cracked (read only)
 glass.detach()         // remove everything attach() added and restore the original state; stops sound
 glass.config           // the validated config currently applied
 glass.measurement      // what the latest measurement found: { luminance, contrastLuminance, color, source }
@@ -322,6 +401,14 @@ glass.measurement      // what the latest measurement found: { luminance, contra
   // Replaces the built-in image reader, e.g. to read through your own
   // CORS-enabled proxy. Receives a URL, returns RGBA pixels or null.
   readPixels: (url) => Promise<ImagePixels | ArrayLike<number> | null>,
+
+  // Called as the glass cracks, shatters and heals (§5.2). `info` is
+  // { stage, stages, x, y, effect }: the stage reached (stages for the shatter),
+  // the number of stages, the point of impact in the element's own pixels,
+  // and the shatter effect.
+  onCrack: (info) => void,
+  onShatter: (info) => void,
+  onHeal: (info) => void,
 }
 ```
 
@@ -343,6 +430,7 @@ implementations should offer the same operations under idiomatic names.
 ## 8. Supported Targets
 
 - ✅ `<button>` — Phase 0
+- ✅ Crackable glass on `<button>` — Phase 0.6
 - 🔜 `<div>` / generic container — Phase 0.7
 - 🔜 Android `View` — Phase 1
 - 🔜 iOS `UIView`/SwiftUI `View` — Phase 2

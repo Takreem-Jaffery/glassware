@@ -9,8 +9,12 @@ import {
   measureBackground,
   supportsWateryGlass,
   RANGES,
+  CRACK_RANGES,
   playSound,
+  playCrackStage,
   type BackgroundMeasure,
+  type CrackConfig,
+  type CrackInfo,
   type BackgroundSampler,
   type GlassConfig,
   type GlassHandle,
@@ -18,7 +22,7 @@ import {
   type SlideSound,
   type TapSound,
 } from '../packages/core/src/index';
-import { glass } from '../packages/sounds-glass/src/index';
+import { glass, glassCrack, glassCrackBlend, glassCrackLogant, glassCrackSynth } from '../packages/sounds-glass/src/index';
 import { DEFAULT_SOUND_VOLUME } from '../packages/core/src/sound';
 import {
   DEFAULT_DISTORTION_SCALE,
@@ -347,7 +351,16 @@ for (const preset of PRESETS) {
 }
 
 const liveButton = $<HTMLButtonElement>('live');
-const live = attach(liveButton, { type: 'frosted' }, { sampleBackground: sampleCanvas });
+const crackNote = $('crack-note');
+
+// What the glass is doing, shown under the crack controls.
+const crackCallbacks = {
+  onCrack: (i: CrackInfo) => { crackNote.textContent = `Cracked: stage ${i.stage} of ${i.stages - 1}`; },
+  onShatter: () => { crackNote.textContent = 'Shattered'; },
+  onHeal: () => { crackNote.textContent = 'Healed'; },
+};
+
+const live = attach(liveButton, { type: 'frosted' }, { sampleBackground: sampleCanvas, ...crackCallbacks });
 handles.push(live);
 
 // ---------------------------------------------------------------------------
@@ -381,6 +394,46 @@ const status = $('status');
 // Only the settings you changed live here, exactly like a real config object.
 const state: GlassConfig = { type: 'frosted' };
 
+// Crackable glass settings. Only the ones you changed are set, like `state`.
+type CrackMode = 'rapid' | 'count';
+interface CrackState {
+  mode?: CrackMode;
+  effect?: 'fall' | 'dissolve' | 'crumble';
+  stages?: number;
+  until?: number; // clicks before the first crack (count mode)
+  heal?: number; // seconds; 0 = never
+  soundLength?: number; // 20-100: how much of the shatter the shatter sound lasts, in percent
+}
+const crackState: CrackState = {};
+
+// The crack sound sets in @glassware/sounds-glass, by the name used in the code snippet.
+const CRACK_PACKS = {
+  glassCrack,
+  glassCrackBlend,
+  glassCrackSynth,
+  glassCrackLogant,
+} as const;
+type CrackPackName = keyof typeof CRACK_PACKS;
+const crackPackName = (): CrackPackName | '' =>
+  (Object.keys(CRACK_PACKS) as CrackPackName[]).find((name) => CRACK_PACKS[name].crack === state.crackSound) ?? '';
+// Which crack set's click sound is the click sound, if any (the menu value is 'tap:' + the name).
+const crackTapName = (): CrackPackName | '' =>
+  (Object.keys(CRACK_PACKS) as CrackPackName[]).find((name) => CRACK_PACKS[name].tap === state.sound) ?? '';
+const CRACK_DEFAULTS = { effect: 'fall', stages: 4, until: 3 } as const;
+const defaultHeal = (mode: CrackMode): number => (mode === 'rapid' ? 4 : 0);
+
+// The crack setting for attach(), or undefined when cracking is off.
+function crackConfig(): CrackConfig | undefined {
+  if (!crackState.mode) return undefined;
+  const c: CrackConfig = { trigger: crackState.mode };
+  if (crackState.effect) c.effect = crackState.effect;
+  if (crackState.stages !== undefined) c.stages = crackState.stages;
+  if (crackState.mode === 'count' && crackState.until !== undefined) c.clicksUntilCrack = crackState.until;
+  if (crackState.heal !== undefined) c.healAfter = Math.round(crackState.heal * 1000);
+  if (crackState.soundLength !== undefined) c.shatterSoundLength = crackState.soundLength / 100;
+  return c;
+}
+
 // What the stylesheet uses when a setting is left unset (SPEC §2).
 function defaultsFor(type: GlassType): Record<SliderKey, number> {
   const watery = type === 'watery';
@@ -392,6 +445,25 @@ function defaultsFor(type: GlassType): Record<SliderKey, number> {
     distortionSpeed: DEFAULT_DISTORTION_SPEED,
     soundVolume: DEFAULT_SOUND_VOLUME,
   };
+}
+
+// `true` for the plain defaults, otherwise just the settings that differ.
+function crackSnippet(): string {
+  const mode = crackState.mode as CrackMode;
+  const parts: string[] = [];
+  if (mode === 'count') parts.push("trigger: 'count'");
+  if (crackState.effect && crackState.effect !== CRACK_DEFAULTS.effect) parts.push(`effect: '${crackState.effect}'`);
+  if (crackState.stages !== undefined && crackState.stages !== CRACK_DEFAULTS.stages) parts.push(`stages: ${crackState.stages}`);
+  if (mode === 'count' && crackState.until !== undefined && crackState.until !== CRACK_DEFAULTS.until) {
+    parts.push(`clicksUntilCrack: ${crackState.until}`);
+  }
+  if (crackState.heal !== undefined && crackState.heal !== defaultHeal(mode)) {
+    parts.push(`healAfter: ${Math.round(crackState.heal * 1000)}`);
+  }
+  if (crackState.soundLength !== undefined && crackState.soundLength !== 100) {
+    parts.push(`shatterSoundLength: ${Number((crackState.soundLength / 100).toFixed(2))}`);
+  }
+  return parts.length ? `{ ${parts.join(', ')} }` : 'true';
 }
 
 function buildSnippet(): string {
@@ -411,16 +483,84 @@ function buildSnippet(): string {
   const recordedTap = state.sound === glass.tap;
   const recordedSlide = state.slideSound === glass.slide;
   if (recordedTap) add('sound', 'glass.tap');
+  else if (crackTapName()) add('sound', `${crackTapName()}.tap`);
   else if (typeof state.sound === 'string') add('sound', `'${state.sound}'`);
   if (recordedSlide) add('slideSound', 'glass.slide');
-  if ((state.sound || state.slideSound) && state.soundVolume !== undefined) {
+  const packName = crackState.mode ? crackPackName() : '';
+  if (packName) add('crackSound', `${packName}.crack`);
+  if ((state.sound || state.slideSound || packName) && state.soundVolume !== undefined) {
     add('soundVolume', Number(state.soundVolume.toFixed(2)));
   }
 
+  const crack = crackState.mode ? crackSnippet() : null;
+  if (crack) add('crack', crack);
+
   const call = lines.length ? `attach(button, {\n${lines.join('\n')}\n});` : 'attach(button);';
   const imports = ["import '@glassware/core/glassware.css';", "import { attach } from '@glassware/core';"];
-  if (recordedTap || recordedSlide) imports.push("import { glass } from '@glassware/sounds-glass';");
+  const tapPack = crackTapName();
+  const names = [...(recordedTap || recordedSlide ? ['glass'] : [])];
+  for (const name of [tapPack, packName]) if (name && !names.includes(name)) names.push(name);
+  if (names.length) imports.push(`import { ${names.join(', ')} } from '@glassware/sounds-glass';`);
   return `${imports.join('\n')}\n\n${call}`;
+}
+
+const crackModeSelect = $<HTMLSelectElement>('crackMode');
+const crackEffectSelect = $<HTMLSelectElement>('crackEffect');
+const crackSliders = {
+  stages: $<HTMLInputElement>('crackStages'),
+  until: $<HTMLInputElement>('crackUntil'),
+  heal: $<HTMLInputElement>('crackHeal'),
+  length: $<HTMLInputElement>('crackLength'),
+};
+const crackSoundSelect = $<HTMLSelectElement>('crackSound');
+const crackOutputs = {
+  stages: $<HTMLOutputElement>('crackStages-out'),
+  until: $<HTMLOutputElement>('crackUntil-out'),
+  heal: $<HTMLOutputElement>('crackHeal-out'),
+  length: $<HTMLOutputElement>('crackLength-out'),
+};
+crackSliders.stages.min = String(CRACK_RANGES.stages[0]);
+crackSliders.stages.max = String(CRACK_RANGES.stages[1]);
+crackSliders.stages.step = '1';
+crackSliders.until.min = String(CRACK_RANGES.clicksUntilCrack[0]);
+crackSliders.until.max = '10';
+crackSliders.until.step = '1';
+crackSliders.heal.min = '0';
+crackSliders.heal.max = '15';
+crackSliders.heal.step = '0.5';
+crackSliders.length.min = '20';
+crackSliders.length.max = '100';
+crackSliders.length.step = '5';
+const crackNowButton = $<HTMLButtonElement>('crackNow');
+const healNowButton = $<HTMLButtonElement>('healNow');
+
+// The crack controls show the value in effect, and switch off when cracking is off.
+function renderCrack(): void {
+  const mode = crackState.mode;
+  const stages = crackState.stages ?? CRACK_DEFAULTS.stages;
+  const until = crackState.until ?? CRACK_DEFAULTS.until;
+  const heal = crackState.heal ?? defaultHeal(mode ?? 'rapid');
+  crackModeSelect.value = mode ?? '';
+  crackEffectSelect.value = crackState.effect ?? CRACK_DEFAULTS.effect;
+  crackSliders.stages.value = String(stages);
+  crackSliders.until.value = String(until);
+  crackSliders.heal.value = String(heal);
+  const soundLength = crackState.soundLength ?? 100;
+  crackSliders.length.value = String(soundLength);
+  crackOutputs.length.textContent = soundLength === 100 ? 'whole animation' : `${soundLength}%`;
+  crackSoundSelect.value = crackPackName();
+  crackOutputs.stages.textContent = String(stages);
+  crackOutputs.until.textContent = String(until);
+  crackOutputs.heal.textContent = heal === 0 ? 'never' : `${heal} s`;
+  crackEffectSelect.disabled = !mode;
+  crackSliders.stages.disabled = !mode;
+  crackSliders.until.disabled = mode !== 'count';
+  crackSliders.heal.disabled = !mode;
+  crackSoundSelect.disabled = !mode;
+  crackSliders.length.disabled = !mode || !crackPackName();
+  crackNowButton.disabled = !mode;
+  healNowButton.disabled = !mode;
+  if (!mode) crackNote.textContent = '';
 }
 
 // Sliders show the value in effect: your setting, or the default for this type.
@@ -433,11 +573,20 @@ function render(): void {
     sliders[key].value = String(value);
     outputs[key].textContent = TWO_DECIMALS.includes(key) ? value.toFixed(2) : String(value);
   }
-  sliders.soundVolume.disabled = !state.sound && !state.slideSound;
-  soundSelect.value = state.sound === glass.tap ? 'pack' : typeof state.sound === 'string' ? state.sound : '';
+  sliders.soundVolume.disabled = !state.sound && !state.slideSound && !(crackState.mode && state.crackSound);
+  soundSelect.value =
+    state.sound === glass.tap
+      ? 'pack'
+      : crackTapName()
+        ? `tap:${crackTapName()}`
+        : typeof state.sound === 'string'
+          ? state.sound
+          : '';
   slideSelect.value = state.slideSound ? 'pack' : '';
   sliders.distortionScale.disabled = type !== 'watery';
   sliders.distortionSpeed.disabled = type !== 'watery';
+
+  renderCrack();
 
   typeSelect.value = type;
   tintInput.value = state.tint ?? '#ffffff';
@@ -492,6 +641,9 @@ function applyLive(): void {
     sound: state.sound,
     slideSound: state.slideSound,
     soundVolume: state.soundVolume,
+    crackSound: state.crackSound,
+    // undefined switches cracking off
+    crack: crackConfig(),
   };
   void live.update(config).then(showStatus);
 }
@@ -533,6 +685,9 @@ contrastSelect.addEventListener('change', () => {
 soundSelect.addEventListener('change', () => {
   if (soundSelect.value === '') delete state.sound;
   else if (soundSelect.value === 'pack') state.sound = glass.tap as TapSound;
+  else if (soundSelect.value.startsWith('tap:')) {
+    state.sound = CRACK_PACKS[soundSelect.value.slice(4) as CrackPackName].tap as TapSound;
+  }
   else state.sound = soundSelect.value;
   changed();
   // Choosing a sound plays it, and the choice is a click, so the browser allows it.
@@ -547,13 +702,53 @@ slideSelect.addEventListener('change', () => {
 });
 
 // Let go of the volume slider to hear the new level.
-sliders.soundVolume.addEventListener('change', () => playSound(state.sound, state.soundVolume));
+sliders.soundVolume.addEventListener('change', () => {
+  if (state.sound) playSound(state.sound, state.soundVolume);
+  else if (crackState.mode && state.crackSound) playCrackStage(state.crackSound, 2, state.soundVolume ?? DEFAULT_SOUND_VOLUME);
+});
+
+crackModeSelect.addEventListener('change', () => {
+  if (crackModeSelect.value === '') delete crackState.mode;
+  else crackState.mode = crackModeSelect.value as CrackMode;
+  changed();
+});
+crackEffectSelect.addEventListener('change', () => {
+  crackState.effect = crackEffectSelect.value as CrackState['effect'];
+  changed();
+});
+crackSliders.stages.addEventListener('input', () => {
+  crackState.stages = Number(crackSliders.stages.value);
+  changed();
+});
+crackSliders.until.addEventListener('input', () => {
+  crackState.until = Number(crackSliders.until.value);
+  changed();
+});
+crackSliders.heal.addEventListener('input', () => {
+  crackState.heal = Number(crackSliders.heal.value);
+  changed();
+});
+crackSoundSelect.addEventListener('change', () => {
+  const name = crackSoundSelect.value as CrackPackName | '';
+  if (name) state.crackSound = CRACK_PACKS[name].crack;
+  else delete state.crackSound;
+  changed();
+  // Choosing a set plays one of its cracks, and the choice is a click, so the browser allows it.
+  if (name) playCrackStage(state.crackSound, 2, state.soundVolume ?? DEFAULT_SOUND_VOLUME);
+});
+crackSliders.length.addEventListener('input', () => {
+  crackState.soundLength = Number(crackSliders.length.value);
+  changed();
+});
+crackNowButton.addEventListener('click', () => live.crack());
+healNowButton.addEventListener('click', () => live.heal());
 
 bgSelect.addEventListener('change', () => setBackground(bgSelect.value));
 
 $('reset').addEventListener('click', () => {
   for (const key of Object.keys(state) as Array<keyof GlassConfig>) delete state[key];
   state.type = 'frosted';
+  for (const key of Object.keys(crackState) as Array<keyof CrackState>) delete crackState[key];
   changed();
 });
 
