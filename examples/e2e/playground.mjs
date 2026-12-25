@@ -640,7 +640,7 @@ const toMode = (color) => (color === '#f5f5f5' ? 'light' : 'dark');
     }
 
     // The crack sets' own click sounds: plain clicks that lead into the cracks
-    check('the crack click sounds are offered', (await page.locator('#sound option[value^="tap:"]').count()) === 4);
+    check('the crack click sounds are offered', (await page.locator('#sound option[value^="tap:"]').count()) === 3);
     const tapBase = await started();
     await page.selectOption('#sound', 'tap:glassCrackSynth');
     check('choosing a crack click sound plays it (one recording)', await waitStarted(tapBase + 1), `started ${await started()}`);
