@@ -83,6 +83,7 @@ attach(button, {
 });
 ```
 
+- Prefer a brighter, thinner ring? `glassTing.tap` is the same ringing glass without the deep tap under it. Use it as `sound: glassTing.tap` (import it from the sound pack like `glass`).
 - The drag sound only changes volume with speed, never pitch.
 - A press has to move a few pixels before it counts as a drag, so ordinary clicks stay silent.
 - If you move the element with your own code, call `handle.slide(speedInPixelsPerSecond)` as it moves and

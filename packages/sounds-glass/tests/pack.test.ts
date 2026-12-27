@@ -6,6 +6,7 @@ import path from 'node:path';
 import { buildAudioModule } from '../scripts/build-audio.mjs';
 import {
     glass,
+    glassTing,
     glassCrack,
     glassCrackBlend,
     glassCrackLogant,
@@ -14,7 +15,7 @@ import {
     type GlassCrackPack,
 } from '../src/index';
 import * as audio from '../src/audio';
-import { DRAG_LOOP, TAP_DEEP, TAP_GLASS } from '../src/audio';
+import { DRAG_LOOP, TAP_DEEP, TAP_GLASS, TAP_TING } from '../src/audio';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -41,8 +42,8 @@ describe('generated audio module', () => {
         expect(eol(committed)).toBe(eol(buildAudioModule(root)));
     });
 
-    it('holds real MP3 data for the two taps', () => {
-        for (const url of [TAP_DEEP, TAP_GLASS]) {
+    it('holds real MP3 data for the taps', () => {
+        for (const url of [TAP_DEEP, TAP_GLASS, TAP_TING]) {
             const data = bytes(url);
             expect(isMp3(data)).toBe(true);
             expect(data.length).toBeGreaterThan(1000);
@@ -77,6 +78,8 @@ describe('generated audio module', () => {
     it('stays within the size budget', () => {
         const total = TAP_DEEP.length + TAP_GLASS.length + DRAG_LOOP.length;
         expect(total).toBeLessThan(130_000);
+        // The ting is imported on its own, so it has its own budget.
+        expect(TAP_TING.length).toBeLessThan(25_000);
         // Each crack set is imported on its own, so each one has its own budget.
         for (const pack of crackPacks) {
             const size = urlsOf(pack).reduce((sum, url) => sum + url.length, 0);
@@ -108,6 +111,28 @@ describe('glass pack', () => {
         expect(glass.tap.pitchVariation!).toBeLessThanOrEqual(0.06);
         expect(glass.tap.volumeVariation!).toBeGreaterThan(0);
         expect(glass.tap.volumeVariation!).toBeLessThanOrEqual(3);
+    });
+});
+
+describe('ting pack', () => {
+    it('is a single recording at full gain, as a tap of its own', () => {
+        expect(glassTing.name).toBe('glass-ting');
+        expect(glassTing.tap.layers).toHaveLength(1);
+        expect(glassTing.tap.layers[0].url).toBe(TAP_TING);
+        expect(glassTing.tap.layers[0].gain).toBe(1);
+    });
+
+    it('does not replace the deep tap, and uses a different recording from it', () => {
+        expect(glass.tap.layers[0].url).toBe(TAP_DEEP);
+        expect(glass.tap.layers).toHaveLength(2);
+        expect(glass.tap.layers.some((layer) => layer.url === TAP_TING)).toBe(false);
+    });
+
+    it('varies repeated clicks a little, like the glass tap', () => {
+        expect(glassTing.tap.pitchVariation!).toBeGreaterThan(0);
+        expect(glassTing.tap.pitchVariation!).toBeLessThanOrEqual(0.06);
+        expect(glassTing.tap.volumeVariation!).toBeGreaterThan(0);
+        expect(glassTing.tap.volumeVariation!).toBeLessThanOrEqual(3);
     });
 });
 

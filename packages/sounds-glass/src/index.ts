@@ -33,6 +33,7 @@ import {
     TAP_CRACK_SYNTH,
     TAP_DEEP,
     TAP_GLASS,
+    TAP_TING,
 } from './audio';
 
 // One recording inside a tap. `gain` is its loudness relative to the other
@@ -72,6 +73,13 @@ export interface GlassSoundPack {
     slide: SlideSound;
 }
 
+// A click sound of its own: the same recording as the ringing layer of `glass.tap`, at its original
+// pitch and without the deep tap under it, so it is brighter and thinner.
+export interface GlassTingPack {
+    name: string;
+    tap: TapSound;
+}
+
 export interface GlassCrackPack {
     name: string;
     crack: CrackSound;
@@ -97,6 +105,19 @@ export const glass: GlassSoundPack = {
         // Glass dragged across a hard surface, as a seamless loop.
         url: DRAG_LOOP,
         gain: 1,
+    },
+};
+
+// The ting: a click sound to use instead of `glass.tap`. It is its own export, so a bundler keeps its
+// audio only when you import it.
+//
+//   attach(button, { sound: glassTing.tap, slideSound: glass.slide });
+export const glassTing: GlassTingPack = {
+    name: 'glass-ting',
+    tap: {
+        layers: [{ url: TAP_TING, gain: 1 }],
+        pitchVariation: 0.03,
+        volumeVariation: 1.5,
     },
 };
 
@@ -205,9 +226,9 @@ export const credits: Credit[] = [
         source: 'https://freesound.org/s/135638/',
         license: 'CC BY 4.0',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-        usedFor: 'The ringing glass layer of the click.',
+        usedFor: 'The ringing glass layer of the click, and the click sound of the glassTing pack.',
         changes:
-            'Cut a single tap out of the longer recording, high-pass filtered at 150 Hz, lowered the pitch by about four semitones (slowed by 20%), faded the end, normalized and encoded as MP3.',
+            'Cut a single tap out of the longer recording, high-pass filtered at 150 Hz, lowered the pitch by about four semitones (slowed by 20%), faded the end, normalized and encoded as MP3. The ting is the loudest ping of the same recording, cut out at its original pitch and encoded as MP3.',
     },
     {
         title: 'dragging empty glass container on hard floor - 2',

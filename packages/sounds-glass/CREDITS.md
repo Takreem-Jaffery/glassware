@@ -19,9 +19,10 @@ listing all of them is always correct.
 
 - By **PrimeJunt**: <https://freesound.org/s/135638/>
 - License: [Creative Commons Attribution 4.0 (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
-- Used for: the ringing glass layer of the click.
+- Used for: the ringing glass layer of the click, and the click sound of the `glassTing` pack.
 - Changes: cut a single tap out of the longer recording, high-pass filtered at 150 Hz, lowered the pitch by about
-  four semitones (slowed by 20%), faded the end, normalized and encoded as MP3.
+  four semitones (slowed by 20%), faded the end, normalized and encoded as MP3. The ting is the loudest ping of
+  the same recording, cut out at its original pitch and encoded as MP3.
 
 ## dragging empty glass container on hard floor - 2
 
