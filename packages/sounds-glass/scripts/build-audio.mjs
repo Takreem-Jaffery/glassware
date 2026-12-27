@@ -18,6 +18,8 @@ const FILES = [
     ['TAP_DEEP', 'tap-deep.mp3', 'audio/mpeg'],
     ['TAP_GLASS', 'tap-glass.mp3', 'audio/mpeg'],
     ['DRAG_LOOP', 'drag-loop.wav', 'audio/wav'],
+    // The ting: the ping of the original recording, as a click sound of its own
+    ['TAP_TING', 'tap-ting.mp3', 'audio/mpeg'],
     // Crackable glass: real cracks (lsprice) and the shatters that go with them
     ['CRACK_REAL_1', 'crack-real-1.mp3', 'audio/mpeg'],
     ['CRACK_REAL_2', 'crack-real-2.mp3', 'audio/mpeg'],

@@ -26,6 +26,18 @@ The click mixes a deep tap with a ringing glass tone, and every click changes ea
 slightly, so repeated clicks never sound identical. The drag sound is a seamless loop whose loudness follows
 the drag speed; its pitch never changes.
 
+## The ting
+
+`glass.tap` mixes a deep tap with a ringing tone that is lowered by about four semitones. If you prefer the
+brighter, thinner ring of the original recording, use the ting instead. It is a separate export, so its audio is
+only included when you import it:
+
+```js
+import { glass, glassTing } from '@glassware/sounds-glass';
+
+attach(button, { sound: glassTing.tap, slideSound: glass.slide });
+```
+
 ## Crackable glass sounds
 
 Each set has three crack sounds, one per stage (a fourth or fifth stage reuses the last), and a shatter. The
@@ -54,7 +66,7 @@ Requires `@glassware/core` with crack sounds (`crackSound`), which is newer than
 
 The audio is embedded in the package as data URLs, so there are no files to host and no bundler setup. Every
 recording is its own export, so a bundler keeps only the sounds of what you import: the click and drag sounds
-add about 110 KB, and each crack set about 45 to 50 KB on top of that. `@glassware/core` itself stays small.
+add about 110 KB (the ting adds about 16 KB if you use it), and each crack set about 45 to 50 KB on top of that. `@glassware/core` itself stays small.
 
 ## Credits
 
